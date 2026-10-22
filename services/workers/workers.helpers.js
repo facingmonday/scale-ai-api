@@ -288,6 +288,8 @@ function initializeQueueWorkers() {
     initSimulationBatchWorker();
     initOutcomeProcessingWorker();
     initAutomationTaskWorker();
+    require("../../lib/queues/teacher-chat-worker").initTeacherChatWorker();
+    require("../../lib/queues/student-chat-worker").initStudentChatWorker();
     // initSmsWorker();
     // initPushWorker();
 

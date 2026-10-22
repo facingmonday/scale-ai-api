@@ -38,4 +38,6 @@ npm run do:deploy:prod
 
 Clerk values must be different between the two hosted environment files. Add Stripe live values to `.env.production` and Stripe test values to `.env.development` before enabling checkout or registering the corresponding webhook endpoints.
 
+Teacher and student assistants use OpenAI sessions with background polling. Leave `OPENAI_WEBHOOK_SECRET` unset for launch; no OpenAI webhook registration or delivery check is required. Enable `TEACHER_ASSISTANT_ENABLED` and/or `STUDENT_ASSISTANT_ENABLED` consistently on the API and workers after the [teacher](../services/ai/teacherChat/README.md#validation-and-rollout) and [student](../services/ai/studentChat/README.md#configuration-and-rollout) staging checks. API, worker, web, MongoDB and Valkey must be available. The app spec already sets `WORKERS_ENABLED=true`. Optional OpenAI webhook notifications can be configured later; the existing Clerk and Stripe webhook requirements are independent.
+
 Legacy app specifications are retained in `legacy-snapshots/` with environment values redacted.

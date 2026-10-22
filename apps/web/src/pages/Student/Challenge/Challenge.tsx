@@ -44,6 +44,7 @@ import PreviousScenarioResults from "@/components/PreviousChallengeResults";
 import Alert from "@/components/Alert";
 import StoreSummary from "@/components/ProfileSummary";
 import SubmissionDeadlineCard from "@/components/SubmissionDeadlineCard";
+import { draftStore } from "@/utils/studentChatDraft";
 
 import { normalizeVariableAnswer, focusVariableField } from "@/utils/variableAnswer";
 import { withRequestDeadline, RequestTimeoutError } from "@/utils/requestDeadline";
@@ -297,6 +298,12 @@ const ScenarioPage: React.FC = () => {
   );
 
   const classroomId = activeClassroom?._id;
+  useEffect(() => {
+    if (!user?.id || !classroomId || !id || !challenge || isLoading ||
+      String(challenge._id) !== id || String(challenge.classroomId) !== classroomId ||
+      !challenge.isPublished || isChallengeLockedForStudents(challenge)) return;
+    return draftStore.register({ userId: user.id, classroomId, challengeId: id, read: () => form.getValues() });
+  }, [user?.id, classroomId, id, challenge, isLoading, form]);
   const fetchStore = useCallback(async (parentSignal?: AbortSignal) => {
     if (!classroomId) {
       setIsLoadingStore(false);

@@ -14,5 +14,6 @@ const clerkWebhookRouter = require("./clerk");
 // Mount webhook routers
 router.use("/clerk", clerkWebhookRouter);
 router.use("/stripe", require("./stripe"));
+router.use("/openai", require("./openai"));
 
 module.exports = router;

@@ -10,6 +10,9 @@ const router = express.Router();
 const { requireAuth, requireActiveClassroom } = require("../../middleware/auth");
 const { upload } = require("../../lib/spaces");
 
+router.use("/teacher-chat", require("./teacherChat"));
+router.use("/student-chat", require("./studentChat"));
+
 /**
  * @openapi
  * /v1/ai/chat:

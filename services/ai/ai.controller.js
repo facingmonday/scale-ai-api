@@ -50,6 +50,11 @@ const teacherAgent = new LlmAgent({
 });
 
 exports.chat = async function (req, res) {
+  // The legacy tools accept model-supplied identities. Students must use the
+  // server-scoped workflow even while its release flag is disabled.
+  if (req.classroomRole !== "admin") {
+    return res.status(403).json({ error: "Use the student assistant for read-only learning support" });
+  }
   try {
     const { prompt } = req.body;
     const userId = req.user._id;
@@ -201,11 +206,14 @@ exports.chat = async function (req, res) {
 };
 
 exports.getChatHistory = async function (req, res) {
+  if (req.classroomRole !== "admin") {
+    return res.status(403).json({ error: "Use the student assistant conversation history" });
+  }
   try {
     const classroomId = req.activeClassroom._id;
     const userId = req.user._id;
 
-    const history = await ChatMessage.find({ classroomId, userId })
+    const history = await ChatMessage.find({ classroomId, userId, organization: req.organization?._id || req.activeClassroom.organization })
       .sort({ createdDate: 1 })
       .lean();
 

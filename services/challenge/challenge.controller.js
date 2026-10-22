@@ -194,15 +194,7 @@ function isChallengeCalculationComplete(challenge) {
   );
 }
 
-function canStudentViewResults(challenge, decision, ledgerEntry) {
-  if (decision?.processingStatus !== "completed" || !ledgerEntry) return false;
-
-  if (challenge?.feedbackReleaseMode === "IMMEDIATE") return true;
-  if (!challenge?.feedbackReleaseMode) {
-    return challenge?.isFeedbackReleased || challenge?.isClosed;
-  }
-  return challenge?.isFeedbackReleased === true;
-}
+const { canStudentViewResults } = require("../ledger/studentResultAccess");
 
 /**
  * Get all challenges

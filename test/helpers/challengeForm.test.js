@@ -56,6 +56,7 @@ Module._load = function(request, parent, isMain) {
   return load.call(this, resolved, parent, isMain);
 };
 const Challenge = require("../../apps/web/src/pages/Student/Challenge/Challenge.tsx").default;
+const { draftStore } = require("../../apps/web/src/utils/studentChatDraft.ts");
 const VariableDefinitionsForm = require("../../apps/web/src/components/VariableDefinitionsForm.tsx").default;
 const AddVariable = require("../../apps/web/src/components/VariableDefinitionsAddButton.tsx").default;
 const variable = (key, inputType, value, extra = {}) => ({
@@ -65,7 +66,7 @@ const variable = (key, inputType, value, extra = {}) => ({
 test.beforeEach(() => {
   sessionStorage.clear();
   saved = []; definitionPayload = undefined;
-  challenge = { _id: "challenge", title: "Selling Out", isPublished: true, isClosed: false, variables: { coverage: 4, local: 50, orders: 100 } };
+  challenge = { _id: "challenge", classroomId: classroom._id, title: "Selling Out", isPublished: true, isClosed: false, variables: { coverage: 4, local: 50, orders: 100 } };
   definitions = [variable("coverage", "number", 4), variable("local", "slider", 50), variable("orders", "number", 100)];
   submitImpl = async (payload) => { saved.push(payload); return { data: { _id: "decision", ...payload } }; };
   refetchImpl = async () => ({ activeClassroom: classroom });
@@ -78,6 +79,25 @@ async function mountChallenge() {
   await waitFor(() => assert.equal(button.disabled, false));
   return button;
 }
+
+test("assistant draft context reads the current form without submitting and clears on unmount", async () => {
+  await mountChallenge();
+  await waitFor(() => assert.ok(draftStore.getSnapshot()));
+  const source = draftStore.getSnapshot();
+  assert.equal(source.userId, "student");
+  assert.equal(source.classroomId, classroom._id);
+  assert.equal(source.challengeId, "challenge");
+  assert.deepEqual(source.read().challengeVariableAnswers, { coverage: 4, local: 50, orders: 100 });
+  assert.equal(saved.length, 0);
+  cleanup();
+  assert.equal(draftStore.getSnapshot(), null);
+});
+
+test("a challenge from another classroom never registers draft context", async () => {
+  challenge.classroomId = "different-classroom";
+  await mountChallenge();
+  assert.equal(draftStore.getSnapshot(), null);
+});
 
 test("complete initial answers submit without touching any controls", async () => {
   fireEvent.click(await mountChallenge());

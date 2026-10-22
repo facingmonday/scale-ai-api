@@ -21,6 +21,8 @@ import TeacherClassroom from "./pages/Teacher/Classroom";
 import LoadingOverlay from "./components/LoadingOverlay";
 import ScrollToTop from "./components/ScrollToTop";
 import HelpScoutBeacon from "./components/HelpScoutBeacon";
+import TeacherChat from "./components/AIComponents/TeacherChat";
+import StudentChat from "./components/AIComponents/StudentChat";
 
 const LoadingScreen = () => <LoadingOverlay loading={true} />;
 
@@ -211,6 +213,8 @@ export default function App() {
 
               <SignedIn>
                 <AuthProvider>
+                  <TeacherChat />
+                  <StudentChat />
                   <Routes>
                     <Route path="/join" element={<JoinPathRedirect />} />
                     <Route
