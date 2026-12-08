@@ -1,3 +1,4 @@
+import { CompletionBadge } from "@/components/CompletionBadge";
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -235,6 +236,11 @@ const PastScenarios: React.FC<PastScenariosProps> = ({
             {pastChallenges.length === 1 ? "week" : "weeks"}
           </span>
         </div>
+        {pastChallenges.some(c=>c.completionStatus==="NOT_COMPLETED") && (
+          <button type="button" className="mb-4 rounded-lg bg-red-100 px-3 py-2 text-sm font-semibold text-red-900 hover:underline" onClick={()=>navigate("/challenges?status=missed")}>
+            Not completed ({pastChallenges.filter(c=>c.completionStatus==="NOT_COMPLETED").length}) · View missed challenges
+          </button>
+        )}
         <div className="grid gap-3 lg:grid-cols-2">
           {pastChallenges.map((s: Challenge) => {
               const challengeId = String(s?._id ?? s?.id);
@@ -254,11 +260,12 @@ const PastScenarios: React.FC<PastScenariosProps> = ({
                       <div className="font-semibold text-text-primary group-hover:text-brand-teal">
                         {s?.title}
                       </div>
+                      <CompletionBadge data={s} />
                       <div className="mt-1 text-xs text-text-muted">
                         {s.createdDate
                           ? new Date(s.createdDate).toLocaleDateString()
                           : s?.isClosed
-                            ? "Completed"
+                            ? "Closed"
                             : "Active"}
                       </div>
                     </div>

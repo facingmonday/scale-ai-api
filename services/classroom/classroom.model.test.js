@@ -337,6 +337,7 @@ test("Classroom Model Integration Tests", async (t) => {
     const challenge = await Challenge.create({
       classroomId: classDoc._id,
       title: "Week 1 Scenario",
+      week: 1,
       isPublished: true,
       isClosed: false,
       organization: orgId,
@@ -347,6 +348,7 @@ test("Classroom Model Integration Tests", async (t) => {
     // Submissions
     await Decision.create([
       {
+        studentSubmittedAt: new Date(),
         classroomId: classDoc._id,
         challengeId: challenge._id,
         userId: student1Id,
@@ -996,7 +998,7 @@ test("Classroom Model Integration Tests", async (t) => {
     assert.equal(dashboard.profile.shopName, "Student Cafe");
     assert.equal(dashboard.profile.profileType.label, "Bar & Grill");
     assert.equal(dashboard.metricDefinitions.length, 1);
-    assert.equal(dashboard.completedChallengeCount, 2);
+    assert.equal(dashboard.completedChallengeCount, 0); // Posted results alone do not prove submission.
     assert.equal(dashboard.recentResults.length, 1);
     assert.equal(dashboard.latestResult.title, "Released Week");
     assert.equal(dashboard.latestResult.metrics.revenue, 2200);

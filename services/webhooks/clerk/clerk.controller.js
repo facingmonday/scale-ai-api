@@ -165,6 +165,7 @@ const userDeleted = async (userData) => {
 
     if (member) {
       // Remove the member entirely
+      await require("../../studentActivity/tracking").deleteTracking({ userId: member._id });
       await Member.deleteOne({ clerkUserId: userData.id });
       console.log("Deleted member:", userData.id);
     } else {

@@ -1,3 +1,5 @@
+import { DueDate } from "./DueDate";
+import { useAuth } from "../context/AuthContext";
 import React from "react";
 import { useNavigate } from "react-router-dom";
 import { Timeline } from "./ui/timeline";
@@ -38,6 +40,7 @@ export interface ChallengeCardProps {
 export const ChallengeCard: React.FC<ChallengeCardProps> = ({
   challenge,
 }) => {
+  const {activeClassroom} = useAuth();
   const navigate = useNavigate();
   const id = challenge._id || challenge.id || "";
   const title = challenge.title || challenge.name || "Untitled challenge";
@@ -51,6 +54,7 @@ export const ChallengeCard: React.FC<ChallengeCardProps> = ({
         <div className="flex-1">
           <div className="flex flex-wrap items-center gap-3">
             <div className="font-semibold text-text-primary text-base">
+              <DueDate challenge={challenge} zone={activeClassroom?.automationSettings?.timezone} detailed />
               {title}
             </div>
             <div className="flex gap-2">
@@ -83,8 +87,7 @@ export const ChallengeCard: React.FC<ChallengeCardProps> = ({
             {challenge.publishMode === "SCHEDULED"
               ? `Opens ${formatDateTime(challenge.publishAt)}`
               : "Opens when published"}{" "}
-            · Due{" "}
-            {formatDateTime(challenge.submissionDeadlineAt)}
+
           </div>
 
           {challenge.automationStatus === "BLOCKED" && (

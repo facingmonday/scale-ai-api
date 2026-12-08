@@ -143,6 +143,7 @@ test("batched gradebook reads are tenant-scoped and include students with no pro
       challengeId: f.challenges[0]._id,
       userId: f.students[0]._id,
       generation: { method: "MANUAL" },
+      studentSubmittedAt: new Date(),
     },
     {
       classroomId: new mongoose.Types.ObjectId(f.classroomId),
@@ -150,6 +151,7 @@ test("batched gradebook reads are tenant-scoped and include students with no pro
       challengeId: f.challenges[1]._id,
       userId: f.students[0]._id,
       generation: { method: "MANUAL" },
+      studentSubmittedAt: new Date(),
     },
   ]);
   const data = await service.getGradebook(f);
@@ -548,7 +550,9 @@ test("HTTP routes reject students, scope teachers, support the kill switch, and 
     {},
     f.organizationId,
     "student",
+    { studentSubmission: true },
   );
+  assert.ok(submitted.studentSubmittedAt);
   assert.equal(submitted.generation.method, "MANUAL");
   const updated = await Decision.updateSubmission(
     f.classroomId,
@@ -558,6 +562,8 @@ test("HTTP routes reject students, scope teachers, support the kill switch, and 
     f.organizationId,
     "student",
   );
+  assert.deepEqual(updated.studentSubmittedAt, submitted.studentSubmittedAt);
+  assert.ok(updated.studentLastSubmittedAt >= updated.studentSubmittedAt);
   assert.equal(updated.generation.method, "MANUAL");
 });
 
@@ -571,6 +577,7 @@ test("1,000 students × 100 challenges use bounded batches for totals and export
           organization: f.organizationId,
           userId: student._id,
           challengeId: challenge._id,
+          studentSubmittedAt: index % 2 ? null : new Date(),
           generation: { method: index % 2 ? "DEFAULTS" : "MANUAL" },
         })),
       ),
@@ -605,4 +612,120 @@ test("1,000 students × 100 challenges use bounded batches for totals and export
   t.diagnostic(
     `100k cells: page/ranking + full CSV took ${Math.round(performance.now() - start)}ms; ${reads} decision queries, ${bytes} CSV bytes.`,
   );
+});
+
+test("completion filters, teacher counts and both detailed exports agree even without a decision", async () => {
+  const f = await fixture(4, 1);
+  const challenge = f.challenges[0];
+  const scope = { classroomId: challenge.classroomId, organization: f.organizationId };
+  const challengeId = challenge._id;
+  const at = new Date("2020-12-01");
+  await Challenge.updateOne({ _id: challengeId }, { $set: { isLockedForStudents: true } });
+  await Enrollment.updateOne({ ...scope, userId: f.students[3]._id }, { $set: { joinedAt: new Date("2022-01-01") } });
+  await Decision.collection.insertMany([
+    { ...scope, challengeId, userId: f.students[0]._id, studentSubmittedAt: at, studentLastSubmittedAt: at, generation: { method: "MANUAL" } },
+    { ...scope, challengeId, userId: f.students[1]._id, submittedAt: at, generation: { method: "DEFAULTS" } },
+  ]);
+  const { getSubmissions } = require("../decision/decision.controller");
+  const search = async (filters = []) => {
+    let response;
+    await getSubmissions({
+      organization: { _id: f.organizationId }, clerkUser: { id: f.actor },
+      body: { classroomId: f.classroomId, includeRoster: true, includeJobs: false,
+        filters: [{ field: "challengeId", operator: "eq", value: String(challengeId) }, ...filters] },
+    }, { status(code) { assert.equal(code, 200); return this; }, json(data) { response = data; } });
+    return response;
+  };
+  const all = await search();
+  assert.equal(all.total, 4);
+  const missing = await search([{ field: "completionStatus", operator: "eq", value: "NOT_COMPLETED" }]);
+  assert.equal(missing.total, 2);
+  assert.equal(missing.data.filter((r) => !r._id && !r.generation).length, 1);
+  assert.ok(missing.data.every((r) => !r.studentSubmittedAt && r.completionStatus === "NOT_COMPLETED"));
+  const stats = await Challenge.getStatsForScenario(challengeId);
+  assert.deepEqual([stats.totalEnrolled, stats.submittedCount, stats.missingCount], [3, 1, 2]);
+  const result = await Challenge.processScenarioExport(challengeId, f.organizationId);
+  assert.equal(result.total, 4);
+  const detailed = await prepareExport(f, "detailed");
+  let grades = "";
+  for await (const chunk of detailed.chunks) grades += chunk;
+  for (const csv of [grades, result.csv]) {
+    assert.match(csv, /"Due Date"/);
+    assert.match(csv, /"Completion Status","Completed by Student","Student Submitted At"/);
+    assert.equal(csv.match(/"Not completed","No"/g)?.length, 2);
+    assert.match(csv, /"Completed","Yes","2020-12-01T00:00:00.000Z"/);
+    assert.match(csv, /"Not applicable","No"/);
+  }
+  await Decision.deleteMany(scope);
+  assert.equal((await Challenge.processScenarioExport(challengeId, f.organizationId)).total, 4);
+});
+
+test("the student route records server-owned completion and exposes it before results", async (t) => {
+  const f = await fixture(1, 1);
+  const challenge = f.challenges[0];
+  const student = f.students[0];
+  const decisions = require("../decision/decision.controller");
+  const challenges = require("../challenge/challenge.controller");
+  t.mock.method(require("../decision/lib/decisionReceiptService"), "afterResponse", () => {});
+  t.mock.method(require("../ai/automationTask.model"), "trigger", async () => {});
+  const app = express();
+  app.use(express.json(), (req, res, next) => {
+    req.user = student;
+    req.clerkUser = { id: student.clerkUserId };
+    req.organization = { _id: f.organizationId };
+    next();
+  });
+  app.post("/decision", decisions.submitWeeklyDecisions);
+  app.get("/current", challenges.getCurrentScenario);
+  app.get("/history", challenges.getStudentScenariosByClassroom);
+  const current = () => request(app).get("/current").query({ classroomId: f.classroomId }).expect(200);
+  await Challenge.updateOne({ _id: challenge._id }, { $set: { isClosed: false } });
+  assert.equal((await current()).body.data.submissionStatus.completionStatus, "OVERDUE");
+  const result = await request(app).post("/decision").send({
+    challengeId: challenge._id, variables: {}, studentSubmittedAt: "2000-01-01",
+    generation: { method: "DEFAULTS" }, studentSubmission: false,
+  }).expect(201);
+  const at = result.body.data.studentSubmittedAt;
+  assert.ok(new Date(at) > new Date("2020-01-01"));
+  assert.equal(result.body.data.studentLastSubmittedAt, at);
+  assert.equal(result.body.data.generation.method, "MANUAL");
+  const status = (await current()).body.data.submissionStatus;
+  assert.equal(status.completionStatus, "COMPLETED");
+  assert.equal(status.submittedAt, at);
+  const history = await request(app).get("/history").query({ classroomId: f.classroomId }).expect(200);
+  assert.equal(history.body.data[0].completedByStudent, true);
+  assert.equal(history.body.data[0].ledgerEntry, null);
+  assert.equal((await service.getGradebook(f)).rows[0].cells[0].effectivePoints, 5);
+});
+
+test("classroom dates sort and filter grade cells, totals and both CSV layouts across DST", async () => {
+  const f = await fixture(1,4);
+  f.classroom.automationSettings = {timezone:"America/Chicago"};
+  const dates = [
+    {submissionDeadlineAt:new Date("2021-03-15T04:59Z"),closeSubmissionsAt:new Date("2021-03-16T04:59Z")},
+    {submissionDeadlineAt:null,closeSubmissionsAt:new Date("2021-03-14T06:01Z")},
+    {submissionDeadlineAt:new Date("2021-03-14T05:59Z")},
+    {submissionDeadlineAt:null}
+  ];
+  for (const [i, fields] of dates.entries()) {
+    await Challenge.collection.updateOne({_id:f.challenges[i]._id},{$set:fields});
+  }
+  const options = query => ({...f,filters:service.parseFilters(query)});
+  const book = await service.getGradebook(options({}));
+  assert.deepEqual(book.columns.map(c=>c.week), [3,2,1,4]);
+  assert.deepEqual(book.rows[0].cells.map(c=>c.challengeId),book.columns.map(c=>c.id));
+  const selected=options({dueDate:"2021-03-14",dueOrder:"desc"});
+  const result=await service.getGradebook(selected);
+  assert.deepEqual(result.columns.map(c=>c.week),[1,2]);
+  assert.equal(result.rows[0].totals.possiblePoints,10);
+  assert.deepEqual((await service.getGradebook(options({dueDate:"none"}))).columns.map(c=>c.week),[4]);
+  for (const layout of ["gradebook","detailed"]) {
+    let csv="";
+    for await(const part of (await prepareExport(selected,layout)).chunks) csv+=part;
+    assert.ok(csv.indexOf("Challenge 1") < csv.indexOf("Challenge 2"));
+    assert.doesNotMatch(csv,/Challenge [34]/);
+    assert.match(csv,layout==="gradebook"?/2021-03-14 — Challenge 1/:/"Challenge 1","2021-03-14"/);
+  }
+  assert.throws(()=>service.parseFilters({dueDate:"2021-02-29"}));
+  assert.throws(()=>service.parseFilters({dueOrder:"invalid"}));
 });

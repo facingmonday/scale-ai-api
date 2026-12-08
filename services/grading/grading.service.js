@@ -1,3 +1,8 @@
+const {
+  dueAt,
+  classroomZone,
+  selectByDueDate,
+} = require("../../lib/challengeDue");
 const mongoose = require("mongoose");
 const Enrollment = require("../enrollment/enrollment.model");
 const Profile = require("../profile/profile.model");
@@ -19,6 +24,8 @@ const id = (value) =>
   typeof value === "string" && mongoose.isObjectIdOrHexString(value);
 
 function parseFilters(input = {}) {
+  const dueDate = input.dueDate ?? "";
+  const dueOrder = input.dueOrder ?? "asc";
   const page = input.page === undefined ? 1 : Number(input.page);
   const limit = input.limit === undefined ? 50 : Number(input.limit);
   const search = input.search ?? "";
@@ -28,6 +35,13 @@ function parseFilters(input = {}) {
   if (typeof challengeIds === "string")
     challengeIds = challengeIds ? challengeIds.split(",") : [];
   if (
+    !["asc", "desc"].includes(dueOrder) ||
+    typeof dueDate !== "string" ||
+    (dueDate !== "" &&
+      dueDate !== "none" &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) ||
+        !Number.isFinite(Date.parse(dueDate)) ||
+        new Date(dueDate).toISOString().slice(0, 10) !== dueDate)) ||
     !Number.isSafeInteger(page) ||
     page < 1 ||
     !Number.isInteger(limit) ||
@@ -46,6 +60,8 @@ function parseFilters(input = {}) {
   return {
     page,
     limit,
+    dueDate,
+    dueOrder,
     search: search.trim().toLowerCase(),
     sort,
     direction,
@@ -182,6 +198,7 @@ async function loadContext({
     )
   )
     throw fail("A selected challenge is not in this classroom.");
+  const timezone = classroomZone(classroom);
   const selected = filters.challengeIds.length
     ? challenges.filter((c) => filters.challengeIds.includes(String(c._id)))
     : challenges;
@@ -195,7 +212,8 @@ async function loadContext({
     deadline,
     defaultChallengePoints: defaultPoints(classroom),
     roster: buildRoster(enrollments, filters, profiles),
-    challenges: selected,
+    timezone,
+    challenges: selectByDueDate(selected, filters, timezone),
     exclusions: new Map(exclusions.map((e) => [String(e.challengeId), e])),
   };
 }
@@ -225,7 +243,13 @@ async function loadRows(context, students) {
           .find(
             { ...scope, ...castScope(context.scope) },
             {
-              projection: { userId: 1, challengeId: 1, "generation.method": 1 },
+              projection: {
+                userId: 1,
+                challengeId: 1,
+                "generation.method": 1,
+                studentSubmittedAt: 1,
+                studentLastSubmittedAt: 1,
+              },
               maxTimeMS: QUERY_MS,
             },
           )
@@ -282,7 +306,7 @@ function columns(context) {
     pointsPossible: c.grading?.pointsPossible ?? null,
     policyVersion: c.grading?.policyVersion ?? null,
     includedAt: c.grading?.includedAt ?? null,
-    dueAt: c.submissionDeadlineAt || c.closeSubmissionsAt || null,
+    dueAt: dueAt(c),
     excluded: context.exclusions.get(String(c._id))?.excluded || false,
     exclusionRevision: context.exclusions.get(String(c._id))?.revision || 0,
     exclusionReason: context.exclusions.get(String(c._id))?.reason || "",

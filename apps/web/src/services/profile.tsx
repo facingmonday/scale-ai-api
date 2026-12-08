@@ -32,12 +32,17 @@ async function getStudentStore(classroomId: string, signal?: AbortSignal) {
   return response.data;
 }
 
-async function getStudentStoreAdmin(classroomId: string, userId: string) {
+async function getStudentStoreAdmin(
+  classroomId: string,
+  userId: string,
+  signal?: AbortSignal,
+) {
   const response = await axios.get(
     `${API_HOST}/${API_VERSION}/admin/class/${classroomId}/profile/${userId}`,
     {
-      headers: await TokenHandler.getHeaders(),
-    }
+      headers: await TokenHandler.getHeaders({ signal }),
+      signal,
+    },
   );
   return response.data;
 }

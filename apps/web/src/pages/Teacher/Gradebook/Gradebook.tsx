@@ -1,3 +1,15 @@
+import {
+  DueDate,
+  DueFilter,
+  DueSort,
+  byDue,
+  dueKey,
+  dueLabel,
+} from "../../../components/DueDate";
+import {
+  CompletionBadge,
+  completionLabels,
+} from "@/components/CompletionBadge";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Dialog } from "primereact/dialog";
@@ -58,6 +70,8 @@ const initialFilters: GradeFilters = {
   direction: "asc",
   includeRemoved: false,
   challengeIds: [],
+  dueDate: "",
+  dueOrder: "asc",
   page: 1,
   limit: 50,
 };
@@ -77,6 +91,7 @@ function GradeDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const zone = useAuth().activeClassroom?.automationSettings?.timezone;
   const [mode, setMode] = useState<GradeMode>(
     cell?.adjustment?.mode || "POINTS",
   );
@@ -146,7 +161,13 @@ function GradeDialog({
       onHide={() => {
         if (!saving) onClose();
       }}
-      header={row ? `${row.name} · ${column.title}` : column.title}
+      header={
+        <>
+          <DueDate challenge={column} zone={zone} detailed />
+          {row && row.name + " · "}
+          {column.title}
+        </>
+      }
       modal
       className="modal w-full max-w-2xl"
       maskClassName="modal-mask"
@@ -195,10 +216,18 @@ function GradeDialog({
               <dd>{number(cell.effectivePoints)}</dd>
               <dt>Status</dt>
               <dd>{labels[cell.status] || cell.status}</dd>
-              <dt>Submission provenance</dt>
+              <dt>Completion</dt>
+              <dd>
+                <CompletionBadge data={cell} />
+              </dd>
+              <dt>Decision source</dt>
               <dd>{cell.generationMethod || "No submission"}</dd>
               <dt>Student submission time</dt>
-              <dd>Unknown</dd>
+              <dd>
+                {cell.studentSubmittedAt
+                  ? new Date(cell.studentSubmittedAt).toLocaleString()
+                  : "No student submission"}
+              </dd>
               <dt>Counts in current grade</dt>
               <dd>{cell.includedInTotal ? "Yes" : "No"}</dd>
             </dl>
@@ -341,6 +370,7 @@ function GradeDialog({
 }
 
 function ClassroomGradebook({ classroomId }: { classroomId: string }) {
+  const zone = useAuth().activeClassroom?.automationSettings?.timezone;
   const [filters, setFilters] = useState<GradeFilters>(initialFilters);
   const [data, setData] = useState<GradebookData | null>(null);
   const [allColumns, setAllColumns] = useState<GradeColumn[]>([]);
@@ -366,7 +396,8 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
         .then((value) => {
           if (abort.signal.aborted) return;
           setData(value);
-          if (!filters.challengeIds.length) setAllColumns(value.columns);
+          if (!filters.challengeIds.length && !filters.dueDate)
+            setAllColumns(value.columns);
         })
         .catch((e) => {
           if (!abort.signal.aborted) setError(getErrorMessage(e));
@@ -382,6 +413,10 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
   }, [classroomId, filters, refresh]);
   const changeFilters = (next: Partial<GradeFilters>) =>
     setFilters((current) => ({ ...current, ...next, page: next.page ?? 1 }));
+  const ordered = [...allColumns].sort(byDue(filters.dueOrder));
+  const columnLabels = data?.columns.map(
+    (c) => dueLabel(c, zone) + " · " + c.title,
+  );
   const download = async () => {
     setExporting(true);
     setError("");
@@ -448,7 +483,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
           <button
             type="button"
             className="btn-teal"
-            disabled={exporting || !data}
+            disabled={exporting || loading || !data || !data.columns.length}
             onClick={() => void download()}
           >
             {exporting ? "Exporting…" : "Download CSV"}
@@ -485,13 +520,28 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
               }
             >
               <option value="">All challenges</option>
-              {allColumns.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.week}. {c.title}
-                </option>
-              ))}
+              {ordered
+                .filter(
+                  (c) =>
+                    !filters.dueDate || dueKey(c, zone) === filters.dueDate,
+                )
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {dueLabel(c, zone)} · {c.week}. {c.title}
+                  </option>
+                ))}
             </select>
           </div>
+          <DueFilter
+            challenges={ordered}
+            zone={zone}
+            value={filters.dueDate}
+            onChange={(dueDate) => changeFilters({ dueDate, challengeIds: [] })}
+          />
+          <DueSort
+            value={filters.dueOrder}
+            onChange={(dueOrder) => changeFilters({ dueOrder })}
+          />
           <div>
             <label htmlFor="grade-sort" className="label">
               Sort by
@@ -535,7 +585,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
         </div>
         <p className="text-xs text-text-muted">
           Current grade excludes pending, excused, not-applicable, and ungraded
-          work. Totals and exports follow the selected challenge filter.
+          work. Totals and exports follow the selected challenges and due date.
         </p>
       </div>
       {error && (
@@ -549,8 +599,11 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
       <div className="overflow-hidden rounded-xl border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3 text-sm">
           <span>
+            {data && !data.columns.length
+              ? "No challenges match these filters. "
+              : ""}
             {data?.totalStudents ?? "—"} students ·{" "}
-            {data?.columns.length ?? "—"} challenges
+            {data?.columns.length ?? "—"} {data?.columns.length === 1 ? "challenge" : "challenges"}
           </span>
           <span role="status" className="text-text-muted">
             {loading
@@ -608,6 +661,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
                       className="text-left hover:underline"
                       onClick={() => setSelection({ column })}
                     >
+                      <DueDate challenge={column} zone={zone} />
                       <span className="block font-medium">
                         {column.week}. {column.title}
                       </span>
@@ -626,10 +680,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
                 >
                   Earned / possible
                 </th>
-                <th
-                  scope="col"
-                  className="sticky right-0 z-30 bg-card p-4"
-                >
+                <th scope="col" className="sticky right-0 z-30 bg-card p-4">
                   Current grade
                 </th>
               </tr>
@@ -672,7 +723,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
                             column: data.columns[index],
                           })
                         }
-                        aria-label={`${row.name}, ${data.columns[index].title}: ${cell.effectivePoints === null ? labels[cell.status] : `${cell.effectivePoints} points`}`}
+                        aria-label={`${row.name}, ${columnLabels?.[index]}, ${cell.completionStatus ? completionLabels[cell.completionStatus] : ""}: ${cell.effectivePoints === null ? labels[cell.status] : `${cell.effectivePoints} points`}`}
                       >
                         <span
                           className={
@@ -685,13 +736,17 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
                             ? labels[cell.status] || cell.status
                             : number(cell.effectivePoints)}
                         </span>
-                        {cell.effectivePoints !== null && (
-                          <span className="mt-1 block text-xs text-text-muted">
-                            {cell.reasonCode === "SKIPPED"
-                              ? "Skipped"
-                              : labels[cell.status]}
-                          </span>
-                        )}
+                        <div className="mt-1">
+                          <CompletionBadge data={cell} />
+                        </div>
+                        {["EXCUSED", "ADJUSTED"].includes(cell.status) &&
+                          cell.effectivePoints !== null && (
+                            <span className="mt-1 block text-xs text-text-muted">
+                              {cell.reasonCode === "SKIPPED"
+                                ? "Skipped"
+                                : labels[cell.status]}
+                            </span>
+                          )}
                       </button>
                     </td>
                   ))}

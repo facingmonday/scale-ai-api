@@ -119,9 +119,10 @@ function request(f, body = {}, params = {}) {
   };
 }
 
-test("audiences exclude removed students and administrators, and reminders exclude existing decisions", async () => {
+test("audiences exclude removed students and administrators, and reminders exclude student submissions", async () => {
   const f = await seed();
   await Decision.collection.insertOne({
+    studentSubmittedAt: new Date(),
     ...f.base,
     classroomId: f.classroom._id,
     challengeId: f.challenge._id,
@@ -169,6 +170,7 @@ test("worker skips students who submitted or left after queueing, and honors com
     run = await makeRun(f);
   await service.dispatch(run._id);
   await Decision.collection.insertOne({
+    studentSubmittedAt: new Date(),
     ...f.base,
     classroomId: f.classroom._id,
     challengeId: f.challenge._id,

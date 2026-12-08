@@ -30,10 +30,11 @@ for (const method of [
   "AI_FALLBACK",
   "FORWARDED_PREVIOUS",
 ]) {
-  test(`${method} is graded by provenance, independently of processing and late penalties`, () => {
+  test(`${method} is graded by student submission evidence, independently of processing and late penalties`, () => {
     const decision = {
       _id: "decision",
       generation: { method },
+      studentSubmittedAt: method === "MANUAL" ? now : null,
       processingStatus: "failed",
     };
     const result = cell({
@@ -44,7 +45,7 @@ for (const method of [
       },
     });
     assert.equal(result.effectivePoints, method === "MANUAL" ? 5 : 0);
-    assert.equal(result.studentSubmittedAt, null);
+    assert.equal(result.studentSubmittedAt, decision.studentSubmittedAt);
     assert.equal(
       cell({ decision, now: new Date(now.getTime() - 1) }).effectivePoints,
       method === "MANUAL" ? 5 : null,
@@ -59,7 +60,7 @@ test("missing, skipped, legacy, future, undated and extended deadlines have dist
       .reasonCode,
     "SKIPPED",
   );
-  assert.equal(cell({ decision: {} }).effectivePoints, 5);
+  assert.equal(cell({ decision: {} }).effectivePoints, 0);
   assert.equal(
     cell({ challenge: { ...challenge, grading: undefined } }).status,
     "UNGRADED",
@@ -72,7 +73,7 @@ test("missing, skipped, legacy, future, undated and extended deadlines have dist
     assert.equal(
       cell({
         challenge: { ...challenge, ...changed },
-        decision: { generation: { method: "MANUAL" } },
+        decision: { generation: { method: "MANUAL" }, studentSubmittedAt: now },
       }).status,
       "UPCOMING",
     );
@@ -117,7 +118,7 @@ test("late joiners and removals are handled without excluding accepted manual wo
     "NOT_APPLICABLE",
   );
   assert.equal(
-    cell({ student: late, decision: { generation: { method: "MANUAL" } } })
+    cell({ student: late, decision: { generation: { method: "MANUAL" }, studentSubmittedAt: now } })
       .effectivePoints,
     5,
   );
@@ -133,7 +134,7 @@ test("late joiners and removals are handled without excluding accepted manual wo
 });
 
 test("adjustments override automatic points, exclusions retain provenance, restoration recalculates", () => {
-  const decision = { generation: { method: "MANUAL" } };
+  const decision = { generation: { method: "MANUAL" }, studentSubmittedAt: now };
   const adjusted = cell({
     decision,
     adjustment: { mode: "POINTS", points: 2.25, revision: 3 },
@@ -163,7 +164,7 @@ test("adjustments override automatic points, exclusions retain provenance, resto
 });
 
 test("totals count early completion, zero and decimal points without counting pending/excused work", () => {
-  const manual = { generation: { method: "MANUAL" } };
+  const manual = { generation: { method: "MANUAL" }, studentSubmittedAt: now };
   const cells = [
     cell({ decision: manual }),
     cell(),

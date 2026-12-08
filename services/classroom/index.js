@@ -176,6 +176,20 @@ router.get(
 
 /**
  * @openapi
+ * /v1/admin/class/{classroomId}/completion:
+ *   get:
+ *     summary: Count completed, missed and outstanding challenges for the current classroom roster
+ *     parameters:
+ *       - { in: path, name: classroomId, required: true, schema: { type: string } }
+ *       - { in: query, name: details, schema: { type: boolean }, description: Include student names and statuses in challenge order }
+ *     responses:
+ *       200:
+ *         description: Classroom totals and per-student and per-challenge counts.
+ */
+router.get("/:classroomId/completion", requireAuth(), checkRole("org:admin"), require("./classroomCompletion").getCompletion);
+
+/**
+ * @openapi
  * /v1/admin/class/{classroomId}/calendar-reminders:
  *   get:
  *     summary: Get scheduled reminders for the classroom calendar

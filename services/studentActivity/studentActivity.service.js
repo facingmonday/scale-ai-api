@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const Notification = require("../notifications/notifications.model");
 const SimulationJob = require("../job/job.model");
 const Challenge = require("../challenge/challenge.model");
+const Event = require("./activityEvent.model");
 
 const ACTION_LABELS = {
   submit: "Submission saved",
@@ -14,7 +15,7 @@ const ACTION_LABELS = {
 
 // Read existing receipts and recorded job events only. Never infer a student
 // submission from a Decision's presence, timestamps, or generation method.
-function buildPipeline({ organizationId, classroomId, studentId, offset, limit }) {
+function buildPipeline({ organizationId, classroomId, studentId, offset, limit, includeAudit = false, challengeId }) {
   const organization = new mongoose.Types.ObjectId(organizationId);
   const classroom = new mongoose.Types.ObjectId(classroomId);
   const student = new mongoose.Types.ObjectId(studentId);
@@ -25,6 +26,7 @@ function buildPipeline({ organizationId, classroomId, studentId, offset, limit }
       templateSlug: "decision-receipt",
       "decisionReceipt.kind": { $in: ["submit", "update"] },
       "decisionReceipt.savedAt": { $type: "date" },
+      ...(includeAudit ? { "decisionReceipt.activityEventId": null } : {}),
     } },
     { $project: {
       _id: 0,
@@ -59,6 +61,21 @@ function buildPipeline({ organizationId, classroomId, studentId, offset, limit }
         } },
       ],
     } },
+    ...(includeAudit ? [
+      { $unionWith: { coll: Event.collection.name, pipeline: [
+        { $match: { organization, classroomId: classroom, userId: student } },
+        { $project: { _id: 0, id: { $concat: ["audit:", { $toString: "$_id" }] },
+          at: 1, action: 1, challengeId: 1, source: 1, method: 1, answers: 1 } },
+      ] } },
+      { $unionWith: { coll: Challenge.collection.name, pipeline: [
+        { $match: { organization, classroomId: classroom, week: { $ne: 0 } } },
+        { $unwind: "$activityHistory" },
+        { $project: { _id: 0, id: { $concat: ["lifecycle:", "$activityHistory.key"] },
+          at: "$activityHistory.at", action: "$activityHistory.action", source: "$activityHistory.source",
+          challengeId: "$_id", challengeTitle: "$title" } },
+      ] } },
+    ] : []),
+    ...(challengeId ? [{ $match: { challengeId: { $in: [new mongoose.Types.ObjectId(challengeId), null] } } }] : []),
     { $sort: { at: -1, id: -1 } },
     { $skip: offset },
     { $limit: limit + 1 },
@@ -84,8 +101,10 @@ async function getActivity(options) {
       at: event.at,
       action: event.action,
       challengeId: event.challengeId,
-      title: ACTION_LABELS[event.action],
-      challengeTitle: event.challengeTitle || "Challenge no longer available",
+      title: ACTION_LABELS[event.action] || require("./challengeActivity.service").ACTION_LABELS[event.action] || event.action,
+      challengeTitle: event.challengeTitle || (event.action === "decisions_reset" ? "All classroom decisions" : "Challenge no longer available"),
+      ...(event.source ? { source: event.source } : {}),
+      ...(event.method ? { method: event.method } : {}),
       ...(event.answers ? { answers: {
         variables: event.answers.variables || {},
         challengeVariableAnswers: event.answers.challengeVariableAnswers || {},

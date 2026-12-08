@@ -59,7 +59,7 @@ test("dashboard query count stays bounded for a large classroom", async (t) => {
     }))
   ));
   await Decision.collection.insertMany(users.slice(0, 52).map((userId) => ({
-    ...scope, userId, challengeId: challenges[11]._id,
+    ...scope, userId, challengeId: challenges[11]._id, studentSubmittedAt: new Date(),
   })));
 
   async function measure() {
@@ -95,7 +95,7 @@ test("dashboard query count stays bounded for a large classroom", async (t) => {
   assert.equal(first.dashboard.leaderboardTop10[9].isTied, true);
 
   await Decision.collection.insertMany(users.slice(52).map((userId) => ({
-    ...scope, userId, challengeId: challenges[11]._id,
+    ...scope, userId, challengeId: challenges[11]._id, studentSubmittedAt: new Date(),
   })));
   const full = await measure();
   assert.equal(full.dashboard.submissionsCompleted, 287);
@@ -103,5 +103,5 @@ test("dashboard query count stays bounded for a large classroom", async (t) => {
   assert.ok(full.queries.length < 30, `Unexpected query fan-out: ${full.queries.length}`);
   assert.equal(full.queries.length, first.queries.length);
   assert.equal(full.queries.filter((query) => query === "ledgerentries.aggregate").length, 3);
-  assert.ok(!full.queries.includes("decisions.find"));
+  assert.ok(full.queries.filter((q) => q === "decisions.find").length <= 1);
 });

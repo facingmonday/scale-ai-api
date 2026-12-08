@@ -10,7 +10,7 @@ const VariableValue = require("../variableDefinition/variableValue.model");
 
 const id = () => new mongoose.Types.ObjectId();
 
-async function fixture() {
+async function fixture(rawCreate = false) {
   const classroomId = id(), organizationId = id(), userId = id();
   const challenge = await Challenge.createScenario(
     classroomId, { title: "Atomic answers", automationMode: "MANUAL" },
@@ -28,10 +28,15 @@ async function fixture() {
     })),
     { ...definition, key: "shipping", label: "Shipping", appliesTo: "challenge", challengeId: challenge._id },
   ]);
-  const decision = await Decision.createSubmission(
+  const decision = rawCreate ? await Decision.create({ classroomId, challengeId: challenge._id, userId,
+    organization: organizationId, createdBy: "original-actor", updatedBy: "original-actor", challengeVariableAnswers: { shipping: 30 } }) : await Decision.createSubmission(
     classroomId, challenge._id, userId, { inventory: 50, staff: 20 },
     organizationId, "original-actor", { challengeVariableAnswers: { shipping: 30 } },
   );
+  if (rawCreate) await VariableValue.insertMany(["inventory", "staff"].map((variableKey) => ({
+    organization: organizationId, classroomId, appliesTo: "decision", ownerId: decision._id, variableKey,
+    value: variableKey === "inventory" ? 50 : 20, createdBy: "original-actor", updatedBy: "original-actor",
+  })));
   await Decision.updateOne({ _id: decision._id }, {
     generation: {
       method: "FORWARDED_PREVIOUS", forwardedFromScenarioId: id(),
@@ -62,9 +67,15 @@ test.describe("atomic answer replacement on a replica set", () => {
     const f = await fixture();
     const before = await f.snapshot();
     await VariableValue.create({ ...f.scope, variableKey: "obsolete", value: 9, createdBy: "teacher", updatedBy: "teacher" });
+    assert.equal(before.decision.studentSubmittedAt, null);
+    let firstSubmission;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const result = await f.submit();
       const stored = await f.snapshot();
+      firstSubmission ??= stored.decision.studentSubmittedAt;
+      assert.ok(firstSubmission instanceof Date);
+      assert.deepEqual(stored.decision.studentSubmittedAt, firstSubmission);
+      assert.ok(stored.decision.studentLastSubmittedAt >= firstSubmission);
       assert.deepEqual(result.variables, { inventory: 72, staff: 42 });
       assert.deepEqual(stored.values.map((v) => [v.variableKey, v.value]), [["inventory", 72], ["staff", 42]]);
       assert.deepEqual(stored.decision.challengeVariableAnswers, { shipping: 65 });
@@ -239,7 +250,7 @@ test.describe("standalone MongoDB", () => {
   test.after(teardownTestDb);
 
   test("unsupported transactions fail without altering any answers or metadata", async () => {
-    const f = await fixture();
+    const f = await fixture(true);
     const before = await f.snapshot();
     await assert.rejects(f.submit(), { code: 20 });
     assert.deepEqual(await f.snapshot(), before);

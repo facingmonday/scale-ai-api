@@ -1,11 +1,10 @@
+import { CompletionBadge } from "@/components/CompletionBadge";
 import React, { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { DataTable } from "primereact/datatable";
 import { Column } from "primereact/column";
 import decisionService from "../services/decision";
-import type {
-  SubmissionWithMember,
-} from "../types/decision";
+import type { SubmissionWithMember } from "../types/decision";
 import challengeService from "@/services/challenge";
 import { getDecisionGenerationMethodLabel } from "@/constants";
 import ExportDialog from "./ExportDialog";
@@ -28,6 +27,8 @@ type SubmissionWithProcessingStatus = SubmissionWithMember & {
 
 interface ScenarioSubmissionsListProps {
   challengeId: string;
+  closed: boolean;
+  missingCount: number;
 }
 
 const statusBadgeClass: Record<string, string> = {
@@ -42,12 +43,15 @@ const statusBadgeClass: Record<string, string> = {
 
 const ScenarioSubmissionsList: React.FC<ScenarioSubmissionsListProps> = ({
   challengeId,
+  closed,
+  missingCount,
 }) => {
   const navigate = useNavigate();
   const { activeClassroom } = useAuth();
   const [decisions, setSubmissions] = useState<
     SubmissionWithProcessingStatus[]
   >([]);
+  const sequence = React.useRef(0);
   const [totalRecords, setTotalRecords] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,13 +62,15 @@ const ScenarioSubmissionsList: React.FC<ScenarioSubmissionsListProps> = ({
   const [rows, setRows] = useState(25);
 
   // Sorting state
-  const [sortField, setSortField] = useState<string>("submittedAt");
+  const [completionFilter, setCompletionFilter] = useState("");
+  const [sortField, setSortField] = useState<string>("studentSubmittedAt");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
 
   const fetchSubmissions = useCallback(
     async (silent = false) => {
       if (!challengeId || !activeClassroom?._id) return;
 
+      const request = ++sequence.current;
       if (!silent) {
         setIsLoading(true);
       }
@@ -76,31 +82,59 @@ const ScenarioSubmissionsList: React.FC<ScenarioSubmissionsListProps> = ({
           classroomId: activeClassroom._id,
           page,
           pageSize: rows,
-          sortField: sortField || "submittedAt",
+          sortField: sortField || "studentSubmittedAt",
           sortDirection: sortOrder || "desc",
           filters: [
+            ...(completionFilter === "OUTSTANDING"
+              ? [
+                  {
+                    field: "completionStatus",
+                    operator: "in",
+                    value: ["PENDING", "OVERDUE"],
+                  },
+                ]
+              : completionFilter
+                ? [
+                    {
+                      field: "completionStatus",
+                      operator: "eq",
+                      value: completionFilter,
+                    },
+                  ]
+                : []),
             { field: "challengeId", operator: "eq", value: challengeId },
           ],
           includeJobs: false,
+          includeRoster: true,
         });
 
+        if (request !== sequence.current) return;
         const responseData = response.data || [];
         const total = response.total || 0;
 
         setSubmissions(responseData as SubmissionWithProcessingStatus[]);
         setTotalRecords(total);
       } catch (err) {
+        if (request !== sequence.current) return;
         console.error("Failed to fetch decisions:", err);
         if (!silent) {
           setError("Failed to load decisions");
         }
       } finally {
-        if (!silent) {
+        if (!silent && request === sequence.current) {
           setIsLoading(false);
         }
       }
     },
-    [challengeId, activeClassroom, first, rows, sortField, sortOrder]
+    [
+      challengeId,
+      activeClassroom,
+      first,
+      rows,
+      sortField,
+      sortOrder,
+      completionFilter,
+    ],
   );
 
   // Fetch decisions when filters, pagination, or sort change
@@ -108,29 +142,34 @@ const ScenarioSubmissionsList: React.FC<ScenarioSubmissionsListProps> = ({
     if (!activeClassroom?._id) return;
     void fetchSubmissions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [challengeId, activeClassroom, first, rows, sortField, sortOrder]);
+  }, [
+    challengeId,
+    activeClassroom,
+    first,
+    rows,
+    sortField,
+    sortOrder,
+    completionFilter,
+  ]);
 
   const onPage = (e: { first: number; rows: number }) => {
     setFirst(e.first);
     setRows(e.rows);
   };
 
-  const onSort = (e: {
-    sortField?: string;
-    sortOrder?: 0 | 1 | -1 | null;
-  }) => {
-    // Special handling for generation.method column: 
+  const onSort = (e: { sortField?: string; sortOrder?: 0 | 1 | -1 | null }) => {
+    // Special handling for generation.method column:
     // If it's already sorted by generation.method, clicking again switches to submittedAt asc
     if (
-      e.sortField === "generation.method" && 
+      e.sortField === "generation.method" &&
       sortField === "generation.method"
     ) {
       // Switch to submittedAt ascending on second click
-      setSortField("submittedAt");
+      setSortField("studentSubmittedAt");
       setSortOrder("asc");
       return;
     }
-    
+
     setSortField(e.sortField || "");
     if (e.sortOrder === 1) {
       setSortOrder("asc");
@@ -163,161 +202,175 @@ const ScenarioSubmissionsList: React.FC<ScenarioSubmissionsListProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Decisions DataTable */}
-        {isLoading ? (
-          <div className="card">
-            <p className="text-text-muted">Loading decisions...</p>
-          </div>
-        ) : (
-          <DataTable
-            value={decisions}
-            emptyMessage="No decisions found"
-            loading={isLoading}
-            dataKey="_id"
-            onRowClick={(e) => {
-              const decision = e.data as SubmissionWithMember;
-              if (decision.member?._id) {
-                navigate(`/decisions/${decision._id}`);
-              }
-            }}
-            selectionMode="single"
-            paginator
-            rows={rows}
-            first={first}
-            totalRecords={totalRecords}
-            onPage={onPage}
-            onSort={onSort}
-            sortField={sortField}
-            sortOrder={sortOrder === "asc" ? 1 : sortOrder === "desc" ? -1 : null}
-            rowsPerPageOptions={[10, 25, 50, 100]}
-            lazy
-            header={
-              <div className="flex flex-row justify-between items-center">
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    className="btn-outline"
-                    onClick={() => navigate(`/decisions?challengeId=${challengeId}`)}
-                    disabled={isLoading}
-                    aria-label="View all decisions"
-                  >
-                    <i className="pi pi-list mr-2" />
-                    View All Decisions
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-outline"
-                    onClick={() => void fetchSubmissions()}
-                    disabled={isLoading}
-                    aria-label="Refresh decisions"
-                  >
-                    <i className="pi pi-refresh mr-2" />
-                    Refresh
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-teal"
-                    onClick={handleExportClick}
-                  >
-                    Export
-                  </button>
-                </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          className={!completionFilter ? "btn-teal" : "btn-outline"}
+          aria-pressed={!completionFilter}
+          onClick={() => {
+            setFirst(0);
+            setCompletionFilter("");
+          }}
+        >
+          All students
+        </button>
+        <button
+          className={
+            completionFilter === "COMPLETED" ? "btn-teal" : "btn-outline"
+          }
+          aria-pressed={completionFilter === "COMPLETED"}
+          onClick={() => {
+            setFirst(0);
+            setCompletionFilter("COMPLETED");
+          }}
+        >
+          Completed
+        </button>
+        <button
+          type="button"
+          className={`rounded-lg px-3 py-2 text-sm font-semibold ${closed ? "text-rose-900 bg-rose-100" : "text-amber-900 bg-amber-100"} ${completionFilter === (closed ? "NOT_COMPLETED" : "OUTSTANDING") ? "ring-2 ring-current" : ""}`}
+          aria-pressed={
+            completionFilter === (closed ? "NOT_COMPLETED" : "OUTSTANDING")
+          }
+          onClick={() => {
+            setFirst(0);
+            setCompletionFilter(closed ? "NOT_COMPLETED" : "OUTSTANDING");
+          }}
+        >
+          {closed ? "Not completed" : "Still open"} ({missingCount})
+        </button>
+      </div>
+      {isLoading ? (
+        <div className="card">
+          <p className="text-text-muted">Loading decisions...</p>
+        </div>
+      ) : (
+        <DataTable
+          value={decisions}
+          emptyMessage="No students match this filter."
+          loading={isLoading}
+          dataKey="rowKey"
+          onRowClick={(e) => {
+            const decision = e.data as SubmissionWithMember;
+            if (decision._id) navigate(`/decisions/${decision._id}`);
+          }}
+          selectionMode="single"
+          paginator
+          rows={rows}
+          first={first}
+          totalRecords={totalRecords}
+          onPage={onPage}
+          onSort={onSort}
+          sortField={sortField}
+          sortOrder={sortOrder === "asc" ? 1 : sortOrder === "desc" ? -1 : null}
+          rowsPerPageOptions={[10, 25, 50, 100]}
+          lazy
+          header={
+            <div className="flex flex-row justify-between items-center">
+              <div className="flex flex-wrap gap-2">
+                <span className="self-center text-sm text-text-muted">
+                  {totalRecords} {totalRecords === 1 ? "student" : "students"}
+                </span>
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={() =>
+                    navigate(`/decisions?challengeId=${challengeId}`)
+                  }
+                  disabled={isLoading}
+                  aria-label="View all decisions"
+                >
+                  <i className="pi pi-list mr-2" />
+                  View All Decisions
+                </button>
+                <button
+                  type="button"
+                  className="btn-outline"
+                  onClick={() => void fetchSubmissions()}
+                  disabled={isLoading}
+                  aria-label="Refresh decisions"
+                >
+                  <i className="pi pi-refresh mr-2" />
+                  Refresh
+                </button>
+                <button
+                  type="button"
+                  className="btn-teal"
+                  onClick={handleExportClick}
+                >
+                  Export
+                </button>
               </div>
+            </div>
+          }
+        >
+          <Column
+            header="Name"
+            sortable
+            sortField="member.firstName"
+            body={(rowData) => {
+              const first = rowData.member?.firstName || "";
+              const last = rowData.member?.lastName || "";
+              return first || last ? `${first} ${last}`.trim() : "—";
+            }}
+          />
+          <Column
+            header="Completion"
+            body={(row) => <CompletionBadge data={row} />}
+          />
+          <Column
+            header="Student submitted"
+            sortable
+            sortField="studentSubmittedAt"
+            body={(row) =>
+              row.studentSubmittedAt
+                ? new Date(row.studentSubmittedAt).toLocaleString()
+                : "—"
             }
-          >
-            <Column
-              header=""
-              sortable
-              sortField="generation.method"
-              style={{
-                width: "48px",
-                minWidth: "40px",
-                maxWidth: "56px",
-                textAlign: "center",
-              }}
-              body={(rowData) => {
-                const method = rowData?.generation?.method;
-                const tooltip = method
-                  ? getDecisionGenerationMethodLabel(method)
-                  : "Unknown generation method";
-                let icon = null;
-                switch (method) {
-                  case "MANUAL":
-                    icon = "pi pi-pencil";
-                    break;
-                  case "AI":
-                    icon = "pi pi-robot";
-                    break;
-                  case "FORWARDED_PREVIOUS":
-                    icon = "pi pi-arrow-right-arrow-left";
-                    break;
-                  case "AI_FALLBACK":
-                    icon = "pi pi-exclamation-triangle";
-                    break;
-                  case "DEFAULTS":
-                    icon = "pi pi-sliders-h";
-                    break;
-                  default:
-                    icon = "pi pi-question";
-                }
-                return (
-                  <span
-                    title={tooltip}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      width: "100%",
-                      fontSize: "1.2rem",
-                    }}
-                  >
-                    <i className={icon} aria-label={tooltip} />
-                  </span>
-                );
-              }}
-            />
-            <Column
-              header="Name"
-              sortable
-              sortField="member.firstName"
-              body={(rowData) => {
-                const first = rowData.member?.firstName || "";
-                const last = rowData.member?.lastName || "";
-                return first || last ? `${first} ${last}`.trim() : "—";
-              }}
-            />
-            <Column
-              header="Profile Name"
-              sortable
-              sortField="profile.shopName"
-              body={(rowData) => {
-                return rowData.profile?.shopName || "—";
-              }}
-            />
-            <Column
-              header="Student ID"
-              sortable
-              sortField="profile.studentId"
-              body={(rowData) => rowData.profile?.studentId || "—"}
-            />
-            <Column
-              field="processingStatus"
-              header="Processing Status"
-              sortable
-              sortField="processingStatus"
-              body={(rowData) => {
-                const decision = rowData as SubmissionWithProcessingStatus;
-                const status = decision.processingStatus;
-                if (!status) return "—";
-                return (
-                  <span className={`badge ${statusBadgeClass[status] || "badge-info"}`}>
-                    {status}
-                  </span>
-                );
-              }}
-            />
-          </DataTable>
-        )}
+          />
+          <Column
+            header="Decision source"
+            sortable
+            sortField="generation.method"
+            body={(row) =>
+              row.generation?.method
+                ? getDecisionGenerationMethodLabel(row.generation.method)
+                : "No decision"
+            }
+          />
+          <Column
+            header="Profile Name"
+            sortable
+            sortField="profile.shopName"
+            body={(rowData) => {
+              return rowData.profile?.shopName || "—";
+            }}
+          />
+          <Column
+            header="Student ID"
+            sortable
+            sortField="profile.studentId"
+            body={(rowData) => rowData.profile?.studentId || "—"}
+          />
+          <Column
+            field="processingStatus"
+            header="Processing Status"
+            sortable
+            sortField="processingStatus"
+            body={(rowData) => {
+              const decision = rowData as SubmissionWithProcessingStatus;
+              const status = decision.processingStatus;
+              if (!status) return "—";
+              return (
+                <span
+                  className={`badge ${statusBadgeClass[status] || "badge-info"}`}
+                >
+                  {status}
+                </span>
+              );
+            }}
+          />
+        </DataTable>
+      )}
 
       <ExportDialog
         visible={showExportDialog}

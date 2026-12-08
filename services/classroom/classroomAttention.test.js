@@ -20,10 +20,11 @@ const report = (overrides = {}) => attention.buildReport({
   profiles: [profile("one")], claims: [], ...overrides,
 });
 
-test("manual and legacy decisions count as participation; all automatic methods remain missed", () => {
+test("only explicit student submissions count as participation; all automatic methods remain missed", () => {
   for (const method of ["AI", "FORWARDED_PREVIOUS", "AI_FALLBACK", "DEFAULTS"]) {
     const result = report({ decisions: challenges.map((challenge, index) => ({
       userId: "one", challengeId: challenge._id,
+      studentSubmittedAt: index < 2 ? now : null,
       ...(index === 0 ? {} : { generation: { method: index === 1 ? "MANUAL" : method } }),
     })) });
     assert.equal(result.students[0].missedCount, 3);
@@ -34,7 +35,7 @@ test("manual and legacy decisions count as participation; all automatic methods 
 
 test("one missing submission does not trigger repeated-miss flag", () => {
   assert.equal(report({ decisions: challenges.slice(1).map((challenge) => ({
-    userId: "one", challengeId: challenge._id, generation: { method: "MANUAL" },
+    userId: "one", challengeId: challenge._id, studentSubmittedAt: now, generation: { method: "MANUAL" },
   })) }).counts.all, 0);
 });
 

@@ -1,3 +1,5 @@
+import { DueDate } from "../DueDate";
+import { useAuth } from "../../context/AuthContext";
 import React, { useEffect, useState, useMemo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGlobalContext } from "@/context/GlobalContext";
@@ -34,6 +36,7 @@ const TeacherCurrentScenarioCard: React.FC<TeacherCurrentScenarioCardProps> = ({
   onRefreshDashboard,
   onRefreshScenarios,
 }) => {
+  const {activeClassroom} = useAuth();
   const navigate = useNavigate();
   const global = useGlobalContext();
   const [isCloseScenarioOpen, setIsCloseScenarioOpen] = useState(false);
@@ -144,17 +147,18 @@ const TeacherCurrentScenarioCard: React.FC<TeacherCurrentScenarioCardProps> = ({
   }, [dashboard?.students]);
 
   const submissionProgress = useMemo(() => {
-    const total = studentCount || 0;
+    const total = dashboard?.eligibleStudents ?? studentCount;
     const completed =
       typeof dashboard?.submissionsCompleted === "number"
         ? dashboard.submissionsCompleted
-        : scenarioSubmissions.length;
+        : scenarioSubmissions.filter((d) => d.studentSubmittedAt).length;
     const safeCompleted = Math.min(Math.max(completed, 0), total);
     const pct = total > 0 ? Math.round((safeCompleted / total) * 100) : 0;
     return { total, completed: safeCompleted, pct };
   }, [
     dashboard?.submissionsCompleted,
-    scenarioSubmissions.length,
+    scenarioSubmissions,
+    dashboard?.eligibleStudents,
     studentCount,
   ]);
 
@@ -281,6 +285,7 @@ const TeacherCurrentScenarioCard: React.FC<TeacherCurrentScenarioCardProps> = ({
           {activeScenario ? (
             <>
               <div className="mt-2">
+                <DueDate challenge={activeScenario} zone={activeClassroom?.automationSettings?.timezone} detailed />
                 <div className="text-lg font-semibold truncate">
                   {activeScenario.title || "Untitled challenge"}
                 </div>
@@ -307,17 +312,18 @@ const TeacherCurrentScenarioCard: React.FC<TeacherCurrentScenarioCardProps> = ({
         </div>
       </div>
 
-      {/* Decision progress */}
+      {/* Challenge completion */}
       {activeScenario &&
         activeScenario.isPublished &&
         scenarioStatus.label !== "Scheduled" &&
         !activeScenario.isClosed && (
           <div className="mt-5">
             <div className="flex items-center justify-between text-sm">
-              <div className="text-text-secondary">Decision progress</div>
+              <div className="text-text-secondary">Challenge completion</div>
               <div className="text-text-muted">
                 {submissionProgress.completed} / {submissionProgress.total}{" "}
-                submitted
+                completed ({submissionProgress.pct}%) · {submissionProgress.total - submissionProgress.completed}{" "}
+                {dashboard?.activeScenario?.isLockedForStudents ? "not completed" : "outstanding"}
               </div>
             </div>
             {isLoadingSubmissions && (

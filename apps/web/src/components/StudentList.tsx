@@ -1,3 +1,4 @@
+import { ProgressCounts, type StudentCounts } from "./ClassroomCompletion";
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { DataTable } from "primereact/datatable";
 import { Column } from "primereact/column";
@@ -6,6 +7,7 @@ import enrollmentService from "../services/enrollment";
 import type { StudentDisplay } from "../types/components";
 
 interface StudentListProps {
+  completion?: StudentCounts[];
   classroomId: string | null;
   onStudentClick?: (student: StudentDisplay) => void;
   onEdit?: (student: StudentDisplay) => void;
@@ -20,6 +22,7 @@ interface StudentListProps {
 
 const StudentList: React.FC<StudentListProps> = ({
   classroomId,
+  completion,
   onStudentClick,
   onEdit,
   onDelete,
@@ -329,6 +332,8 @@ const StudentList: React.FC<StudentListProps> = ({
             [rowData.lastName, rowData.firstName].filter(Boolean).join(", ")
           }
         />
+        {completion && <Column header="Challenge completion" body={(row: StudentDisplay) =>
+          <ProgressCounts counts={completion.find(s=>s.id===(row.userId || row.id))} />} />}
         <Column field="email" header="Email" sortable sortField="email" />
         {showClassroomColumn && (
           <Column field="classroomId" header="Classroom" />

@@ -40,6 +40,7 @@ export interface LeaderboardCategory {
 export interface AdminDashboardResponse extends DashboardBase {
   isActive: boolean;
   students: number;
+  eligibleStudents?: number;
   activeScenario: ScenarioWithVariables | null;
   submissionsCompleted: number;
   leaderboardTop10: LeaderboardEntry[];
@@ -60,7 +61,7 @@ export interface StudentDashboardResponse extends DashboardBase {
   profile: Profile | null;
   activeScenario: ScenarioWithVariables | null;
   decision: unknown | null;
-  submissionStatus: { submitted: boolean; submittedAt: string | null } | null;
+  submissionStatus: import("./completion").SubmissionStatus | null;
   metricDefinitions: MetricDefinition[];
   latestResult: StudentDashboardResult | null;
   recentResults: StudentDashboardResult[];

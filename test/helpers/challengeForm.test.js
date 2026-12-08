@@ -16,7 +16,7 @@ require("esbuild-register/dist/node").register({ jsx: "automatic" });
 const { withRequestDeadline } = require("../../apps/web/src/utils/requestDeadline.ts");
 const h = React.createElement;
 const root = path.resolve(__dirname, "../../apps/web/src");
-let challenge, definitions, saved, submitImpl, refetchImpl, definitionPayload;
+let challenge, definitions, saved, submitImpl, refetchImpl, definitionPayload, viewImpl;
 const classroom = { _id: "classroom" };
 const auth = { user: { id: "student" }, activeClassroom: classroom, refetchMe: (...args) => refetchImpl(...args) };
 const clerk = { signOut: async () => {} };
@@ -48,6 +48,7 @@ Module._load = function(request, parent, isMain) {
   if (name === path.join(root, "context/AuthContext")) return { useAuth: () => auth };
   if (name === path.join(root, "context/GlobalContext")) return { useGlobalContext: () => ({ showToast: noop }) };
   if (name === path.join(root, "services/challenge")) return { __esModule: true, default: challengeService };
+  if (name === path.join(root, "services/challengeActivity")) return { recordChallengeView: (...args) => viewImpl(...args) };
   if (name === path.join(root, "services/decision")) return { __esModule: true, default: decisionService };
   if (name === path.join(root, "services/variableDefinition")) return { __esModule: true, default: variablesService };
   if (name === path.join(root, "services/profile")) return { __esModule: true, default: { getStudentStore: async () => ({ data: { _id: "profile" } }) } };
@@ -70,6 +71,7 @@ test.beforeEach(() => {
   definitions = [variable("coverage", "number", 4), variable("local", "slider", 50), variable("orders", "number", 100)];
   submitImpl = async (payload) => { saved.push(payload); return { data: { _id: "decision", ...payload } }; };
   refetchImpl = async () => ({ activeClassroom: classroom });
+  viewImpl = async () => {};
 });
 test.afterEach(() => cleanup());
 test.after(() => { Module._load = load; dom.window.close(); });
@@ -99,10 +101,37 @@ test("a challenge from another classroom never registers draft context", async (
   assert.equal(draftStore.getSnapshot(), null);
 });
 
+test("a missed challenge shows the fallback without claiming the student submitted", async () => {
+  Object.assign(challenge, { isLockedForStudents: true, completionStatus: "NOT_COMPLETED",
+    completedByStudent: false, decision: { _id: "automatic", generation: { method: "DEFAULTS" }, variables: {} } });
+  render(h(Challenge));
+  await screen.findByText("Not completed");
+  assert.ok(screen.getByText(/SCALE used default decisions/));
+  assert.equal(screen.queryByRole("button", { name: "Submit Challenge" }), null);
+});
+
+test("a reopened automatic decision allows an intentional submission with unchanged answers", async () => {
+  Object.assign(challenge, { completionStatus: "OVERDUE", completedByStudent: false,
+    decision: { _id: "automatic", generation: { method: "DEFAULTS" }, variables: {}, challengeVariableAnswers: challenge.variables } });
+  const button = await mountChallenge();
+  assert.ok(screen.getByText("Overdue"));
+  fireEvent.click(button);
+  await screen.findByText("Completed");
+  assert.equal(saved.length, 1);
+});
+
 test("complete initial answers submit without touching any controls", async () => {
   fireEvent.click(await mountChallenge());
   await waitFor(() => assert.equal(saved.length, 1));
   assert.deepEqual(saved[0].challengeVariableAnswers, { coverage: 4, local: 50, orders: 100 });
+});
+
+test("view tracking waits for the loaded challenge and its failure never blocks submission", async () => {
+  const viewed = [];
+  viewImpl = async (id) => { viewed.push(id); throw Error("Tracking temporarily unavailable"); };
+  fireEvent.click(await mountChallenge());
+  await waitFor(() => assert.equal(saved.length, 1));
+  assert.deepEqual(viewed, ["challenge"]);
 });
 
 test("restored answers including zero and false submit, and the draft stays cleared", async () => {
@@ -228,6 +257,8 @@ test("editing an existing true default and turning it off saves false", async ()
 });
 
 test("an existing decision uses update and server failures keep the draft", async () => {
+  challenge.completedByStudent = true;
+  challenge.completionStatus = "COMPLETED";
   challenge.decision = { _id: "existing", variables: { price: 1 }, challengeVariableAnswers: challenge.variables };
   const update = decisionService.update;
   const ids = [];

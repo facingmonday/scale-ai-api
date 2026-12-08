@@ -56,6 +56,12 @@ grading does not change late-submission acceptance or apply simulation penalty
 settings. Decisions without generation metadata retain the legacy convention of
 student participation and are labeled `LEGACY_MANUAL`.
 
+### Finding a challenge by due date
+
+Gradebook and Challenge completion show the classroom-local due date above each title. Dates start with the earliest deadline. Choose **Latest first** to reverse the order. Undated challenges stay last. Select a due date to include every challenge due that day, then choose a specific challenge if needed. Gradebook totals and both CSV layouts use the selected columns. Wide CSV headers start with the classroom date, and detailed and challenge exports include a **Due Date** column in YYYY-MM-DD format (blank for undated work).
+
+Gradebook reads and exports accept optional `dueDate` (YYYY-MM-DD, `none` for undated, or empty for all) and `dueOrder` (`asc` or `desc`). These filters apply independently of student sorting and intersect with `challengeIds`.
+
 The cutoff is `submissionDeadlineAt`, falling back to `closeSubmissionsAt`. With
 neither timestamp, an active student's missing work becomes zero when the
 challenge locks or closes. Deadline changes take effect on the next read and

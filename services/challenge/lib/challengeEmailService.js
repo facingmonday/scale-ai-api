@@ -79,11 +79,15 @@ async function recipients(challenge, selectedAudience, memberId) {
     classroomId: challenge.classroomId,
     challengeId: challenge._id,
     userId: { $in: ids },
+    studentSubmittedAt: { $type: "date" },
   })
     .select("userId")
     .lean();
   const submitted = new Set(decisions.map((d) => String(d.userId)));
-  return ids.filter((id) => !submitted.has(id));
+  const byUser = new Map(enrollments.map((e) => [String(e.userId?._id), e]));
+  const { completion } = require("../../decision/completion");
+  return ids.filter((id) => !submitted.has(id) &&
+    completion(challenge, null, byUser.get(id)).completionStatus !== "NOT_APPLICABLE");
 }
 function content(challenge, classroom, selectedAudience) {
   const timezone = classroom.automationSettings?.timezone || "America/Chicago";

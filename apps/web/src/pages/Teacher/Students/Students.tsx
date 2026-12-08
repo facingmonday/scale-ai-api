@@ -1,3 +1,4 @@
+import { useCompletionReport } from "@/components/ClassroomCompletion";
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import BasicLayout from "../../../components/Layouts/BasicLayout";
@@ -16,6 +17,8 @@ const Students: React.FC = () => {
   const [showExportDialog, setShowExportDialog] = useState(false);
 
   const classroomId = activeClassroom?._id || null;
+
+  const completion = useCompletionReport(classroomId);
 
   const handleStudentClick = (student: StudentDisplay) => {
     const id = student.userId || student.id;
@@ -81,7 +84,8 @@ const Students: React.FC = () => {
         <div className="container">
           <div className="flex items-center justify-between mb-6">
             <h1 className="heading-xl">Students ({studentCount})</h1>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-outline" onClick={()=>navigate("/completion")}>View class completion</button>
               <button
                 type="button"
                 className="btn-outline"
@@ -101,6 +105,7 @@ const Students: React.FC = () => {
           </div>
 
           <StudentList
+            completion={completion.report?.students}
             classroomId={classroomId}
             onStudentClick={handleStudentClick}
             onStudentsLoaded={handleStudentsLoaded}

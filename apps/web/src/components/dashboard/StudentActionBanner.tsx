@@ -90,7 +90,7 @@ const StudentActionBanner: React.FC = () => {
   const actionBanner = useMemo(() => {
     if (isLoading || !currentScenario || !challengeId) return null;
 
-    const submitted = !!currentSubmission;
+    const submitted = !!currentSubmission?.studentSubmittedAt;
     const scenarioLockedOrClosed = isChallengeLockedForStudents(currentScenario);
     const resultsAvailable =
       !!latestLedgerEntry ||
@@ -114,7 +114,7 @@ const StudentActionBanner: React.FC = () => {
     if (!submitted && !scenarioLockedOrClosed) {
       return {
         title: "You need to submit this week's decisions",
-        subtitle: "One decision per week. Once submitted, it locks.",
+        subtitle: "You can revise your decision until submissions close.",
         ctaLabel: "Submit now",
         onClick: () => navigate(`/challenge/${challengeId}`),
         badgeClass: "badge-warning" as const,

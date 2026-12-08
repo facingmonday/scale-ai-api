@@ -1,3 +1,4 @@
+import { DueDate } from "../../../components/DueDate";
 import ChallengeEmails from "../../../components/ChallengeEmails";
 import ChallengeProcessingSettings from "../../../components/ChallengeProcessingSettings";
 import React, { useCallback, useEffect, useState } from "react";
@@ -33,7 +34,6 @@ import ScenarioCancelBatchAndReRun from "@/components/ChallengeCancelBatchAndReR
 import ChallengeStopCalculationAndReopen from "@/components/ChallengeStopCalculationAndReopen";
 import ScenarioRemoveOutcomeAction from "@/components/ChallengeRemoveOutcomeAction";
 import ScenarioStoreTypeSummary from "@/components/ChallengeProfileTypeSummary";
-import MissingScenarioSubmissionsList from "@/components/MissingChallengeDecisionsList";
 import TeacherDebriefCard from "@/components/TeacherDebriefCard";
 import DownloadChallengeResultsButton from "@/components/DownloadChallengeResultsButton";
 
@@ -267,6 +267,7 @@ const Challenge: React.FC = () => {
   const watchedFormValues = form.watch();
   const watchedVariables = watchedFormValues.variables;
   const lifecycleStatus = getChallengeLifecycleStatus(challenge);
+  const participation = challenge?.participation ?? challenge?.stats;
   const recoveryAvailable = [
     "queuedforprocessing",
     "processing",
@@ -509,7 +510,8 @@ const Challenge: React.FC = () => {
             <FormProvider {...form}>
               <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                 <h1 className="heading-xl">
-                  {challenge.title || (challenge as { name?: string }).name}
+                    <DueDate challenge={challenge} zone={activeClassroom?.automationSettings?.timezone} detailed />
+                    {challenge.title || (challenge as { name?: string }).name}
                   {(() => {
                     const status = getChallengePresentationStatus(challenge, {
                       audience: "teacher",
@@ -682,19 +684,38 @@ const Challenge: React.FC = () => {
               lifecycleStatus !== "Scheduled" &&
               activeClassroom?._id &&
               id &&
-              !challenge.isClosed && (
+              participation && (
                 <div className="mb-4">
-                  <ScenarioSubmissionsList challengeId={id} />
-                </div>
-              )}
-
-            {challenge.isPublished &&
-              lifecycleStatus !== "Scheduled" &&
-              activeClassroom?._id &&
-              id &&
-              !challenge.isClosed && (
-                <div className="mb-4">
-                  <MissingScenarioSubmissionsList challengeId={id} />
+                  <div className="flex flex-wrap justify-between items-end gap-2 mb-4">
+                    <h2 className="heading-md">Student completion</h2>
+                    <div className="flex flex-wrap gap-4">
+                      <MetricCard
+                        label="Eligible students"
+                        value={participation.totalEnrolled}
+                        icon="pi-users"
+                        iconColor="text-brand-blue"
+                      />
+                      <MetricCard
+                        label="Completed"
+                        value={participation.submittedCount}
+                        icon="pi-check-circle"
+                        iconColor="text-green-500"
+                      />
+                      <MetricCard
+                        label={challenge.isClosed || challenge.isLockedForStudents ? "Not completed" : "Outstanding"}
+                        value={participation.missingCount}
+                        icon="pi-exclamation-circle"
+                        iconColor="text-rose-500"
+                      />
+                      <MetricCard
+                        label="Completion rate"
+                        value={participation.totalEnrolled ? Math.round(100 * participation.submittedCount / participation.totalEnrolled) + "%" : "—"}
+                        icon="pi-percentage"
+                        iconColor="text-brand-blue"
+                      />
+                    </div>
+                  </div>
+                  <ScenarioSubmissionsList key={`${id}:${!!(challenge.isClosed || challenge.isLockedForStudents)}`} challengeId={id} closed={!!(challenge.isClosed || challenge.isLockedForStudents)} missingCount={participation.missingCount} />
                 </div>
               )}
 
@@ -756,38 +777,7 @@ const Challenge: React.FC = () => {
                       </div>
                     )}
 
-                  {/* Decisions List */}
-                  {challenge.stats && (
-                    <div className="mb-4">
-                      <div className="flex justify-between items-end gap-2 mb-4">
-                        <h2 className="heading-md">Student Decisions</h2>
-                        <div className="flex flex-row gap-4">
-                          <MetricCard
-                            label="Total Enrolled"
-                            value={challenge.stats.totalEnrolled}
-                            icon="pi-users"
-                            iconColor="text-brand-blue"
-                          />
-                          <MetricCard
-                            label="Submitted"
-                            value={challenge.stats.submittedCount}
-                            icon="pi-check-circle"
-                            iconColor="text-green-500"
-                          />
-                          <MetricCard
-                            label="Missing"
-                            value={challenge.stats.missingCount}
-                            icon="pi-exclamation-circle"
-                            iconColor="text-red-500"
-                          />
-                        </div>
-                      </div>
-                      <div className="space-y-6">
-                        <ScenarioSubmissionsList challengeId={id} />
-                        <MissingScenarioSubmissionsList challengeId={id} />
-                      </div>
-                    </div>
-                  )}
+
                 </div>
               )}
 

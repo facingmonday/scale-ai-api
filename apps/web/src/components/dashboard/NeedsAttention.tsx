@@ -154,8 +154,8 @@ export default function NeedsAttention({ classroomId, refreshKey }: NeedsAttenti
             </nav>
           )}
           <p className="mt-4 text-xs leading-relaxed text-text-secondary">
-            Missed submissions means no student submission for at least 2 of the last 5 past-due challenges, counting only deadlines after joining.
-            Automatic decisions do not count as student submissions. {report.recentChallengeCount === 0 && "No past-due challenges to check yet. "}
+            Students appear here if they missed at least 2 of the last 5 challenges with closed submissions, counting only deadlines after they joined.
+            Automatic decisions do not count as student submissions. {report.recentChallengeCount === 0 && "No closed submissions to check yet. "}
             Seat review flags recorded inactive seats; it does not confirm that access is blocked.
           </p>
         </>

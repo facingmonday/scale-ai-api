@@ -244,6 +244,10 @@ exports.getScenarioById = async function (req, res) {
       // This includes stats for the challenge
       const stats = await Challenge.getStatsForScenario(challenge._id);
       challenge.stats = stats;
+    } else if (challenge.isPublished) {
+      const { totalEnrolled, submittedCount, missingCount } =
+        await require("../decision/completion").participation(challenge);
+      challenge.participation = { totalEnrolled, submittedCount, missingCount };
     }
 
     res.status(200).json({ success: true, data: challenge });
@@ -1226,7 +1230,7 @@ exports.getCurrentScenario = async function (req, res) {
     }
 
     // Verify enrollment
-    const isEnrolled = await Enrollment.isUserEnrolled(classroomId, member._id);
+    const isEnrolled = await Enrollment.findByClassAndUser(classroomId, member._id);
 
     if (!isEnrolled) {
       return res.status(403).json({
@@ -1254,15 +1258,7 @@ exports.getCurrentScenario = async function (req, res) {
       member._id,
     );
 
-    const submissionStatus = decision
-      ? {
-          submitted: true,
-          submittedAt: decision.submittedAt,
-        }
-      : {
-          submitted: false,
-          submittedAt: null,
-        };
+    const submissionStatus = require("../decision/completion").submissionStatus(challenge, decision, isEnrolled);
 
     res.json({
       success: true,
@@ -1280,6 +1276,7 @@ exports.getCurrentScenario = async function (req, res) {
           publishAt: challenge.publishAt,
           publishMode: Challenge.getPublishMode(challenge),
           submissionDeadlineAt: challenge.submissionDeadlineAt,
+          closeSubmissionsAt: challenge.closeSubmissionsAt,
           automationMode: challenge.automationMode,
           automationStatus: challenge.automationStatus,
         },
@@ -1338,6 +1335,7 @@ exports.getCurrentScenarioForAdmin = async function (req, res) {
           publishAt: challenge.publishAt,
           publishMode: Challenge.getPublishMode(challenge),
           submissionDeadlineAt: challenge.submissionDeadlineAt,
+          closeSubmissionsAt: challenge.closeSubmissionsAt,
           automationMode: challenge.automationMode,
           automationStatus: challenge.automationStatus,
           automationError: challenge.automationError,
@@ -1370,7 +1368,7 @@ exports.getStudentScenariosByClassroom = async function (req, res) {
     }
 
     // Verify enrollment
-    const isEnrolled = await Enrollment.isUserEnrolled(classroomId, member._id);
+    const isEnrolled = await Enrollment.findByClassAndUser(classroomId, member._id);
     if (!isEnrolled) {
       return res.status(403).json({ error: "Not enrolled in this class" });
     }
@@ -1437,6 +1435,7 @@ exports.getStudentScenariosByClassroom = async function (req, res) {
         return {
           ...challenge,
           decision: decision || null,
+          ...require("../decision/completion").completion(challenge, decision, isEnrolled),
           outcome: safeOutcome,
           ledgerEntry: canViewResults
             ? serializeStudentLedgerEntry(ledgerEntry, {
@@ -1484,7 +1483,7 @@ exports.getScenarioByIdForStudent = async function (req, res) {
     }
 
     // Verify enrollment
-    const isEnrolled = await Enrollment.isUserEnrolled(
+    const isEnrolled = await Enrollment.findByClassAndUser(
       challenge.classroomId,
       member._id,
     );
@@ -1544,6 +1543,7 @@ exports.getScenarioByIdForStudent = async function (req, res) {
       data: {
         ...studentChallenge,
         decision: decision || null,
+        ...require("../decision/completion").completion(challenge, decision, isEnrolled),
         outcome: safeOutcome,
         ledgerEntry: canViewResults
           ? serializeStudentLedgerEntry(ledgerEntry, {

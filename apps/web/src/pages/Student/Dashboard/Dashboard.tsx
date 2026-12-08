@@ -1,3 +1,6 @@
+import { DueDate, dueAt } from "../../../components/DueDate";
+import type { SubmissionStatus } from "@/types/completion";
+import { CompletionBadge } from "@/components/CompletionBadge";
 import React, {
   useEffect,
   useState,
@@ -46,10 +49,7 @@ const Dashboard: React.FC = () => {
   const navigate = useNavigate();
   const [currentScenarioData, setCurrentScenarioData] = useState<{
     challenge: ScenarioWithVariables | null;
-    submissionStatus: {
-      submitted: boolean;
-      submittedAt: string | null;
-    } | null;
+    submissionStatus: SubmissionStatus | null;
     challengeId: string | null;
   } | null>(null);
   const [dismissedScenarioId, setDismissedScenarioId] = useState<string | null>(
@@ -66,7 +66,8 @@ const Dashboard: React.FC = () => {
     return Boolean(
       currentScenarioData?.challenge &&
       currentScenarioData?.challengeId &&
-      !currentScenarioData?.submissionStatus?.submitted &&
+      ["PENDING", "OVERDUE"].includes(currentScenarioData.submissionStatus?.completionStatus || "") &&
+      !currentScenarioData.challenge.isLockedForStudents &&
       !currentScenarioData?.challenge?.isClosed
     );
   }, [currentScenarioData]);
@@ -74,9 +75,8 @@ const Dashboard: React.FC = () => {
   const showAlert =
     shouldShowAlert && currentScenarioData?.challengeId !== dismissedScenarioId;
 
-  const scenarioDeadline = currentScenarioData?.challenge?.submissionDeadlineAt
-    ? new Date(currentScenarioData.challenge.submissionDeadlineAt)
-    : null;
+  const deadline = currentScenarioData?.challenge ? dueAt(currentScenarioData.challenge) : null;
+  const scenarioDeadline = deadline ? new Date(deadline) : null;
 
   const cancelledRef = useRef(false);
 
@@ -103,10 +103,7 @@ const Dashboard: React.FC = () => {
           scenarioResult.status === "fulfilled"
             ? (unwrap(scenarioResult.value) as {
                 challenge?: ScenarioWithVariables;
-                submissionStatus?: {
-                  submitted: boolean;
-                  submittedAt: string | null;
-                };
+                submissionStatus?: SubmissionStatus;
               } | null)
             : null;
 
@@ -197,10 +194,7 @@ const Dashboard: React.FC = () => {
   const [studentProfiles, setStudentProfiles] = useState<Record<string, Profile | null>>({});
   const [studentScenarios, setStudentScenarios] = useState<Record<string, {
     challenge: ScenarioWithVariables | null;
-    submissionStatus: {
-      submitted: boolean;
-      submittedAt: string | null;
-    } | null;
+    submissionStatus: SubmissionStatus | null;
   } | null>>({});
   const [isFetchingClassrooms, setIsFetchingClassrooms] = useState(false);
   const [classroomsError, setClassroomsError] = useState<string | null>(null);
@@ -239,10 +233,7 @@ const Dashboard: React.FC = () => {
       const profilesMap: Record<string, Profile | null> = {};
       const scenariosMap: Record<string, {
         challenge: ScenarioWithVariables | null;
-        submissionStatus: {
-          submitted: boolean;
-          submittedAt: string | null;
-        } | null;
+        submissionStatus: SubmissionStatus | null;
       } | null> = {};
 
       await Promise.all(
@@ -257,10 +248,7 @@ const Dashboard: React.FC = () => {
             profilesMap[cid] = profileRes.data || null;
             const scenarioData = unwrap(scenarioRes) as {
               challenge?: ScenarioWithVariables;
-              submissionStatus?: {
-                submitted: boolean;
-                submittedAt: string | null;
-              };
+              submissionStatus?: SubmissionStatus;
             } | null;
             scenariosMap[cid] = scenarioData
               ? {
@@ -466,7 +454,7 @@ const Dashboard: React.FC = () => {
                       const shopName = profileData?.shopName || "Not Set Up Yet";
                       const hasActiveScenario = Boolean(scenarioData?.challenge);
                       const activeScenarioTitle = scenarioData?.challenge?.title || "No Active Challenge";
-                      const isSubmitted = Boolean(scenarioData?.submissionStatus?.submitted);
+
                       const cashBalance = profileData?.currentDetails?.cashBalance;
 
                       return (
@@ -505,22 +493,11 @@ const Dashboard: React.FC = () => {
 
                               <span className="flex items-center gap-1.5 bg-ui-surface-hover px-2.5 py-1 rounded-md">
                                 <i className="pi pi-play text-brand-blue" />
+                                {scenarioData?.challenge && <DueDate challenge={scenarioData.challenge} zone={cls.automationSettings?.timezone} />}
                                 Active Challenge: <strong className="text-text-primary">{activeScenarioTitle}</strong>
                               </span>
 
-                              {hasActiveScenario && (
-                                isSubmitted ? (
-                                  <span className="flex items-center gap-1.5 bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 px-2.5 py-1 rounded-md font-medium">
-                                    <i className="pi pi-check-circle" />
-                                    Submitted
-                                  </span>
-                                ) : (
-                                  <span className="flex items-center gap-1.5 bg-amber-500/10 text-amber-500 border border-amber-500/20 px-2.5 py-1 rounded-md font-medium font-semibold">
-                                    <i className="pi pi-exclamation-triangle" />
-                                    Pending Decision
-                                  </span>
-                                )
-                              )}
+                              {hasActiveScenario && <CompletionBadge data={scenarioData?.submissionStatus} />}
                             </div>
                           </div>
 
@@ -753,6 +730,7 @@ const Dashboard: React.FC = () => {
           {studentDashboard ? (
             <StudentDashboardInsights
               dashboard={studentDashboard}
+              timezone={activeClassroom.automationSettings?.timezone}
               currentChallengeDeadline={scenarioDeadline}
             />
           ) : (

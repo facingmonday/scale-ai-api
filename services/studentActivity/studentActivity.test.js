@@ -12,6 +12,7 @@ const organizationId = id();
 const classroomId = id();
 const studentId = id();
 const options = { organizationId, classroomId, studentId, offset: 0, limit: 10 };
+test.beforeEach((t) => { t.mock.method(require("../enrollment/enrollment.model"), "exists", async () => ({ _id: id() })); });
 
 function response() {
   return {
@@ -47,7 +48,7 @@ test("teachers must pass classroom authorization before loading the selected stu
   });
   t.mock.method(service, "getActivity", async (args) => {
     assert.equal(authorized, true);
-    assert.deepEqual(args, options);
+    assert.deepEqual(args, { ...options, includeAudit: true });
     return { data: [], hasMore: false };
   });
   const res = response();

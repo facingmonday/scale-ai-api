@@ -131,6 +131,7 @@ async function search(params: {
   sortDirection?: "asc" | "desc";
   filters?: Array<{ field: string; operator: string; value: any }>;
   includeJobs?: boolean;
+  includeRoster?: boolean;
 }) {
   const response = await axios.post(
     `${API_HOST}/${API_VERSION}/admin/decisions`,

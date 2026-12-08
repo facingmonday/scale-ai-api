@@ -103,6 +103,7 @@ test("outcome processing only marks a challenge failed after the final attempt",
 });
 
 test("automated outcome processing cannot bypass readiness", async (t) => {
+  t.mock.method(require("../studentActivity/tracking"), "prepareParticipationRun", async () => ({ policy: "SKIP", punishment: "none" }));
   const originals = {
     connect: mongoose.connect,
     findOne: Challenge.findOne,

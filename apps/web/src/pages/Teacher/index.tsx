@@ -1,4 +1,5 @@
 import { lazy } from "react";
+export const completion = lazy(() => import("./Completion"));
 export const gradebook = lazy(() => import("./Gradebook/Gradebook"));
 export { default as classrooms } from "./Classrooms";
 export { default as classroom } from "./Classroom";

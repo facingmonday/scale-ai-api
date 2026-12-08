@@ -1,12 +1,13 @@
 import { Component, useEffect, useState, type ReactNode } from "react";
 import { Clock3, RefreshCw } from "lucide-react";
+import { activityTime } from "../utils/challengeActivity";
 import {
   getStudentActivity,
   type StudentActivityEvent,
   type StudentActivityPage,
 } from "../services/studentActivity";
 
-type ActivityProps = { classroomId: string; studentId?: string };
+type ActivityProps = { classroomId: string; studentId?: string; timezone?: string };
 
 // Activity is optional: even a malformed record must not take down the
 // dashboard or the teacher's student page.
@@ -60,26 +61,32 @@ function SavedAnswers({ answers }: { answers: NonNullable<StudentActivityEvent["
   );
 }
 
-function ActivityPanel({ classroomId, studentId }: ActivityProps) {
+function ActivityPanel({ classroomId, studentId, timezone = "America/Chicago" }: ActivityProps) {
   const [page, setPage] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [result, setResult] = useState<{
     key: string;
     data?: StudentActivityPage;
+    loadedPage: number;
     error?: string;
   } | null>(null);
-  const requestKey = `${classroomId}:${studentId || "me"}:${page}:${refresh}`;
+  const requestKey = `${classroomId}:${studentId || "me"}:${refresh}`;
   const current = result?.key === requestKey ? result : null;
-  const loading = !current;
+  const loading = !current || current.loadedPage !== page;
 
   useEffect(() => {
     const controller = new AbortController();
     getStudentActivity(classroomId, studentId, page * 10, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setResult({ key: requestKey, data });
+        if (!controller.signal.aborted) setResult((previous) => {
+          const prior = page > 0 && previous?.key === requestKey ? previous.data?.data || [] : [];
+          const events = [...new Map([...prior, ...data.data].map((event) => [event.id, event])).values()];
+          return { key: requestKey, loadedPage: page, data: { ...data, data: events } };
+        });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setResult({ key: requestKey, error: "Activity is temporarily unavailable. Please try refreshing." });
+        if (!controller.signal.aborted) setResult((previous) => ({ key: requestKey, loadedPage: page,
+          data: previous?.key === requestKey ? previous.data : undefined, error: "Activity is temporarily unavailable. Please try refreshing." }));
       });
     return () => controller.abort();
   }, [classroomId, studentId, page, requestKey]);
@@ -89,7 +96,7 @@ function ActivityPanel({ classroomId, studentId }: ActivityProps) {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h2 className="heading-md flex items-center gap-2"><Clock3 className="size-5" aria-hidden />Activity log</h2>
-          <p className="text-sm text-text-muted mt-1">Recorded submissions and calculation activity for this classroom.</p>
+          <p className="text-sm text-text-muted mt-1">Recorded {studentId ? "challenge, submission, and calculation" : "submission and calculation"} activity for this classroom.</p>
         </div>
         <button type="button" className="btn-outline" aria-label="Refresh activity" disabled={loading}
           onClick={() => { setPage(0); setRefresh((value) => value + 1); }}>
@@ -110,10 +117,11 @@ function ActivityPanel({ classroomId, studentId }: ActivityProps) {
                   <div className="flex flex-col gap-1 sm:flex-row sm:justify-between sm:gap-4">
                     <h3 className="text-sm font-semibold">{event.title}</h3>
                     <time dateTime={event.at} className="text-xs text-text-muted shrink-0">
-                      {new Date(event.at).toLocaleString()}
+                      {activityTime(event.at, timezone)}
                     </time>
                   </div>
                   <p className="text-sm text-text-secondary mt-1">{event.challengeTitle}</p>
+                  {event.source && <p className="text-xs text-text-muted mt-1">{event.source.replaceAll("_", " ")}{event.method ? ` · ${event.method.replaceAll("_", " ")}` : ""}</p>}
                   {event.action === "processing_completed" && <p className="text-xs text-text-muted mt-1">Result availability follows the challenge’s release settings.</p>}
                   {event.answers && <SavedAnswers answers={event.answers} />}
                 </li>
@@ -122,12 +130,10 @@ function ActivityPanel({ classroomId, studentId }: ActivityProps) {
           )}
         </>
       )}
-      {(page > 0 || current?.data?.hasMore) && (
-        <nav className="flex items-center justify-between gap-3 pt-3 border-t border-ui-border" aria-label="Activity pages">
-          <button type="button" className="btn-outline" disabled={page === 0 || loading} onClick={() => setPage((value) => value - 1)}>Newer</button>
-          <span className="text-xs text-text-muted">Page {page + 1}</span>
-          <button type="button" className="btn-outline" disabled={!current?.data?.hasMore || loading} onClick={() => setPage((value) => value + 1)}>Older</button>
-        </nav>
+      {current?.data?.hasMore && !current.error && (
+        <div className="flex justify-center pt-3 border-t border-ui-border">
+          <button type="button" className="btn-outline" disabled={loading} onClick={() => setPage((value) => value + 1)}>Load older activity</button>
+        </div>
       )}
     </section>
   );

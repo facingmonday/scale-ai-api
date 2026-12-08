@@ -1,7 +1,9 @@
+import { classroomTimezone } from "../utils/challengeCalendar";
 import React, { useEffect, useMemo, useState } from "react";
 
 type Props = {
   deadline: Date;
+  zone?: string;
 };
 
 type CountdownPart = {
@@ -24,7 +26,7 @@ function getCountdownParts(millisecondsRemaining: number): CountdownPart[] {
   ];
 }
 
-const SubmissionDeadlineCard: React.FC<Props> = ({ deadline }) => {
+const SubmissionDeadlineCard: React.FC<Props> = ({ deadline, zone }) => {
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -39,21 +41,23 @@ const SubmissionDeadlineCard: React.FC<Props> = ({ deadline }) => {
   const formattedDate = useMemo(
     () =>
       new Intl.DateTimeFormat(undefined, {
+        timeZone: classroomTimezone(zone),
         weekday: "long",
         month: "long",
         day: "numeric",
         year: "numeric",
       }).format(deadline),
-    [deadline]
+    [deadline, zone]
   );
   const formattedTime = useMemo(
     () =>
       new Intl.DateTimeFormat(undefined, {
+        timeZone: classroomTimezone(zone),
         hour: "numeric",
         minute: "2-digit",
         timeZoneName: "short",
       }).format(deadline),
-    [deadline]
+    [deadline, zone]
   );
 
   const urgency = isExpired

@@ -18,6 +18,8 @@ const router = express.Router({ mergeParams: true });
  *       - { in: query, name: search, schema: { type: string } }
  *       - { in: query, name: sort, schema: { type: string, enum: [name, earned, percentage] } }
  *       - { in: query, name: direction, schema: { type: string, enum: [asc, desc] } }
+ *       - { in: query, name: dueDate, schema: { type: string }, description: Classroom date YYYY-MM-DD or none for undated challenges }
+ *       - { in: query, name: dueOrder, schema: { type: string, enum: [asc, desc], default: asc } }
  *       - { in: query, name: challengeIds, schema: { type: string }, description: Comma-separated challenge IDs }
  *       - { in: query, name: includeRemoved, schema: { type: boolean, default: false } }
  *     responses:
@@ -38,6 +40,8 @@ const router = express.Router({ mergeParams: true });
  *             properties:
  *               layout: { type: string, enum: [gradebook, detailed], default: gradebook }
  *               search: { type: string }
+ *               dueDate: { type: string, description: Classroom date YYYY-MM-DD or none for undated challenges }
+ *               dueOrder: { type: string, enum: [asc, desc], default: asc }
  *               challengeIds: { type: array, items: { type: string } }
  *               includeRemoved: { type: boolean, default: false }
  *               sort: { type: string, enum: [name, earned, percentage] }

@@ -872,14 +872,14 @@ test("preview returns 502 when every synthetic case fails", async (t) => {
 test("student challenge detail hides results and guidance before manual release", async (t) => {
   const originals = {
     getScenarioById: Challenge.getScenarioById,
-    isUserEnrolled: Enrollment.isUserEnrolled,
+    findByClassAndUser: Enrollment.findByClassAndUser,
     getSubmission: Decision.getSubmission,
     getOutcomeByScenario: Outcome.getOutcomeByScenario,
     getLedgerEntry: LedgerEntry.getLedgerEntry,
   };
   t.after(() => {
     Challenge.getScenarioById = originals.getScenarioById;
-    Enrollment.isUserEnrolled = originals.isUserEnrolled;
+    Enrollment.findByClassAndUser = originals.findByClassAndUser;
     Decision.getSubmission = originals.getSubmission;
     Outcome.getOutcomeByScenario = originals.getOutcomeByScenario;
     LedgerEntry.getLedgerEntry = originals.getLedgerEntry;
@@ -894,7 +894,7 @@ test("student challenge detail hides results and guidance before manual release"
     feedbackReleaseMode: "MANUAL",
     isFeedbackReleased: false,
   });
-  Enrollment.isUserEnrolled = async () => true;
+  Enrollment.findByClassAndUser = async () => true;
   Decision.getSubmission = async () => ({ processingStatus: "completed" });
   Outcome.getOutcomeByScenario = async () => ({
     notes: "public outcome",

@@ -73,7 +73,7 @@ const TeacherActionRequired: React.FC<TeacherActionRequiredProps> = ({
   const missingSubmissionsCount = useMemo(() => {
     if (!activeScenarioId) return 0;
     const total =
-      typeof dashboard?.students === "number" ? dashboard.students : 0;
+      dashboard?.eligibleStudents ?? dashboard?.students ?? 0;
     const completed =
       typeof dashboard?.submissionsCompleted === "number"
         ? dashboard.submissionsCompleted
@@ -113,6 +113,12 @@ const TeacherActionRequired: React.FC<TeacherActionRequiredProps> = ({
       };
     }
 
+    if (activeScenario.isLockedForStudents && missingSubmissionsCount > 0) {
+      return {
+        title: `${missingSubmissionsCount} students did not complete the challenge`,
+        details: "Submissions are closed. Review the challenge roster for details.",
+      };
+    }
     if (!activeScenario.isClosed) {
       if (missingSubmissionsCount > 0) {
         return {

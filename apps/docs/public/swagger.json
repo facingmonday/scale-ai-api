@@ -530,6 +530,20 @@
               }
             }
           },
+          "studentSubmittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "readOnly": true,
+            "description": "First accepted student submission, independent of decision generation."
+          },
+          "studentLastSubmittedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "readOnly": true,
+            "description": "Most recent accepted student submission."
+          },
           "submittedAt": {
             "type": "string",
             "format": "date-time"
@@ -3252,6 +3266,26 @@
           },
           {
             "in": "query",
+            "name": "dueDate",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Classroom date YYYY-MM-DD or none for undated challenges"
+          },
+          {
+            "in": "query",
+            "name": "dueOrder",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "asc"
+            }
+          },
+          {
+            "in": "query",
             "name": "challengeIds",
             "schema": {
               "type": "string"
@@ -3317,6 +3351,18 @@
                   },
                   "search": {
                     "type": "string"
+                  },
+                  "dueDate": {
+                    "type": "string",
+                    "description": "Classroom date YYYY-MM-DD or none for undated challenges"
+                  },
+                  "dueOrder": {
+                    "type": "string",
+                    "enum": [
+                      "asc",
+                      "desc"
+                    ],
+                    "default": "asc"
                   },
                   "challengeIds": {
                     "type": "array",
@@ -4695,6 +4741,34 @@
         "responses": {
           "200": {
             "description": "Student attention report with category counts and suggested actions."
+          }
+        }
+      }
+    },
+    "/v1/admin/class/{classroomId}/completion": {
+      "get": {
+        "summary": "Count completed, missed and outstanding challenges for the current classroom roster",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "classroomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "details",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Include student names and statuses in challenge order"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Classroom totals and per-student and per-challenge counts."
           }
         }
       }

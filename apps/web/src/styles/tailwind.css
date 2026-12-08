@@ -111,6 +111,35 @@
     @apply grid grid-cols-1 md:grid-cols-3 gap-6;
   }
 
+  /* Scoped grid classes avoid PrimeFlex's global .grid and .hidden overrides. */
+  .student-activity-columns {
+    @apply grid grid-cols-2 gap-3 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,1.2fr)] xl:gap-4;
+  }
+
+  .student-activity-panel {
+    @apply p-4 sm:p-6;
+  }
+
+  .student-activity-row {
+    @apply p-4 sm:p-5;
+  }
+
+  .student-activity-header {
+    @apply hidden xl:grid;
+  }
+
+  .student-activity-cards {
+    @apply grid grid-cols-2 xl:grid-cols-4 gap-3;
+  }
+
+  .student-activity-details {
+    @apply grid gap-6 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)];
+  }
+
+  .student-profile-fields {
+    @apply grid gap-4 sm:grid-cols-2;
+  }
+
   /* Keep calendar layout separate from PrimeFlex's .grid and percentage .w-* utilities. */
   .challenge-planning {
     @apply mb-8 grid grid-cols-1 gap-4 lg:grid-cols-3;

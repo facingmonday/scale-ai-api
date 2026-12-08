@@ -18,9 +18,8 @@ function calculateCell({
   const pointsPossible = validPoints(grading?.pointsPossible)
     ? grading.pointsPossible
     : null;
-  const method =
-    decision?.generation?.method || (decision ? "LEGACY_MANUAL" : null);
-  const manual = method === "MANUAL" || method === "LEGACY_MANUAL";
+  const method = decision?.generation?.method || null;
+  const participation = require("../decision/completion").completion(challenge, decision, student, now);
   const due =
     timestamp(challenge.submissionDeadlineAt) ??
     timestamp(challenge.closeSubmissionsAt);
@@ -40,8 +39,7 @@ function calculateCell({
     includedInTotal: false,
     policyVersion: grading?.policyVersion ?? null,
     decisionId: decision?._id ? String(decision._id) : null,
-    // submittedAt may describe an automated record before a later student edit.
-    studentSubmittedAt: null,
+    ...participation,
     revision: adjustment?.revision || 0,
     adjustment: adjustment
       ? {
@@ -66,19 +64,11 @@ function calculateCell({
   }
   // Only actual students' work overrides enrollment eligibility. An automatic
   // decision's existence must never turn pre-enrollment work into required work.
-  if (manual) {
+  if (participation.completedByStudent) {
     cell.automaticPoints = pointsPossible;
     cell.status = "COMPLETED";
-    cell.reasonCode =
-      method === "LEGACY_MANUAL"
-        ? "LEGACY_STUDENT_SUBMISSION"
-        : "STUDENT_SUBMISSION";
-  } else if (
-    (due !== null && joined !== null && due < joined) ||
-    (removed !== null &&
-      ((due !== null && due > removed) ||
-        (publishAt !== null && publishAt > removed)))
-  ) {
+    cell.reasonCode = "STUDENT_SUBMISSION";
+  } else if (participation.completionStatus === "NOT_APPLICABLE") {
     cell.status = "NOT_APPLICABLE";
     cell.reasonCode = "OUTSIDE_ENROLLMENT";
   } else if (
@@ -88,8 +78,8 @@ function calculateCell({
       (challenge.isLockedForStudents || challenge.isClosed))
   ) {
     cell.automaticPoints = 0;
-    cell.status = method ? "AUTOMATED" : "MISSING";
-    cell.reasonCode = method
+    cell.status = decision ? "AUTOMATED" : "MISSING";
+    cell.reasonCode = decision
       ? "AUTOMATED_SUBMISSION"
       : challenge.missingSubmissionPolicy === "SKIP"
         ? "SKIPPED"

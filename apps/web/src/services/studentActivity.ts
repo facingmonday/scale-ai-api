@@ -9,6 +9,8 @@ export interface StudentActivityEvent {
   title: string;
   challengeId: string;
   challengeTitle: string;
+  source?: string;
+  method?: string;
   answers?: {
     variables?: Record<string, unknown>;
     challengeVariableAnswers?: Record<string, unknown>;

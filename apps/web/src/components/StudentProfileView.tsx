@@ -1,78 +1,60 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { useAuth } from "../context/AuthContext";
+import React, { useEffect, useState, type ReactNode } from "react";
+import { isAxiosError } from "axios";
 import profileService from "../services/profile";
 import type { Profile } from "../types/profile";
-import type { LedgerEntry } from "../types/ledger";
-import { unwrap } from "./dashboard/utils";
+import { formatProfileType, unwrap } from "./dashboard/utils";
 import LoadingOverlay from "./LoadingOverlay";
-import MetricsKpiRow from "./Metrics/MetricsKpiRow";
-import { formatProfileType } from "./dashboard/utils";
 
 interface StudentProfileViewProps {
   studentId: string;
   classroomId: string;
+  classroomName?: string;
+  currentLedger?: ReactNode;
 }
 
 const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   studentId,
   classroomId,
+  classroomName,
+  currentLedger,
 }) => {
-  const { activeClassroom } = useAuth();
   const [profile, setProfile] = useState<Profile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-
-  const metricDefinitions = activeClassroom?.metricDefinitions ?? [];
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     if (!classroomId || !studentId) {
-      setProfile(null);
-      setIsLoading(false);
       return;
     }
 
+    const controller = new AbortController();
     const fetchData = async () => {
       setIsLoading(true);
+      setError(false);
       try {
         const profileRes = await profileService.getStudentStoreAdmin(
           classroomId,
-          studentId
+          studentId,
+          controller.signal,
         );
-        setProfile(unwrap(profileRes) as Profile);
+        if (!controller.signal.aborted) setProfile(unwrap(profileRes) as Profile);
       } catch (err) {
-        console.error("Failed to fetch student profile:", err);
+        if (!controller.signal.aborted) {
+          if (isAxiosError(err) && err.response?.status === 404) setProfile(null);
+          else { console.error("Failed to fetch student profile:", err); setError(true); }
+        }
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     };
 
     void fetchData();
-  }, [classroomId, studentId]);
+    return () => controller.abort();
+  }, [classroomId, studentId, retry]);
 
-  const ledgerEntries = useMemo(() => {
-    const list = (profile as Profile | null)?.ledgerEntries as unknown;
-    return Array.isArray(list) ? (list as LedgerEntry[]) : [];
-  }, [profile]);
-
-  const toTimeMs = (d: unknown): number => {
-    if (!d) return 0;
-    if (d instanceof Date) return d.getTime();
-    if (typeof d === "string" || typeof d === "number") {
-      const t = new Date(d).getTime();
-      return Number.isFinite(t) ? t : 0;
-    }
-    return 0;
-  };
-
-  const sortedLedgerEntries = useMemo(() => {
-    if (ledgerEntries.length === 0) return [];
-    return [...ledgerEntries].sort((a, b) => {
-      const at = toTimeMs(a.createdDate ?? a.updatedDate);
-      const bt = toTimeMs(b.createdDate ?? b.updatedDate);
-      return bt - at;
-    });
-  }, [ledgerEntries]);
-
-  const latestEntry = sortedLedgerEntries[0] ?? null;
+  if (isLoading && !profile) return <div className="card"><p role="status">Loading store profile…</p>{currentLedger}</div>;
+  if (error) return <div className="card"><p role="alert">Store profile is temporarily unavailable.</p><button type="button" className="btn-outline mt-3" onClick={() => setRetry((value) => value + 1)}>Retry profile</button>{currentLedger}</div>;
 
   if (!profile) {
     return (
@@ -81,14 +63,16 @@ const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         <p className="text-text-muted mb-4">
           This student hasn't created a profile yet.
         </p>
+        {currentLedger}
       </div>
     );
   }
 
   return (
-    <div className="card flex flex-row gap-4">
+    <div className="card">
       <LoadingOverlay loading={isLoading} />
-      <div className="w-1/4">
+      <div className="flex flex-col sm:flex-row gap-5">
+      <div className="w-32 sm:w-1/5 shrink-0">
         {profile.imageUrl ? (
           <img
             src={profile.imageUrl}
@@ -103,13 +87,11 @@ const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           </div>
         )}
       </div>
-      <div className="w-3/4">
+      <div className="min-w-0 flex-1">
         <div className="min-w-0">
           <div className="text-sm text-text-muted">
-            {activeClassroom?.name}
-            {profile.profileType
-              ? ` • ${formatProfileType(profile.profileType)}`
-              : ""}
+            {classroomName}
+            {profile.profileType ? " • " + formatProfileType(profile.profileType) : ""}
           </div>
           <h2 className="text-xl md:text-3xl font-semibold truncate mt-2">
             {profile.shopName?.trim() || "Student's profile"}
@@ -141,18 +123,9 @@ const StudentProfileView: React.FC<StudentProfileViewProps> = ({
           </dl>
         </div>
 
-        {latestEntry && metricDefinitions.length > 0 && (
-          <div className="mt-4">
-            <h3 className="text-base font-medium text-text-muted mb-2 uppercase tracking-wide">
-              Latest Results
-            </h3>
-            <MetricsKpiRow
-              entry={latestEntry}
-              definitions={metricDefinitions}
-            />
-          </div>
-        )}
       </div>
+      </div>
+      {currentLedger}
     </div>
   );
 };

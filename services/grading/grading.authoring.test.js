@@ -165,7 +165,7 @@ test("student challenge and shared authentication serialization strip teacher gr
     isPublished: true,
     grading: creationGrading(),
   }));
-  t.mock.method(Enrollment, "isUserEnrolled", async () => true);
+  t.mock.method(Enrollment, "findByClassAndUser", async () => true);
   t.mock.method(Decision, "getSubmission", async () => null);
   t.mock.method(Outcome, "getOutcomeByScenario", async () => null);
   t.mock.method(Ledger, "getLedgerEntry", async () => null);

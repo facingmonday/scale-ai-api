@@ -1,3 +1,5 @@
+import { DueDate, DueSort, byDue, type DueOrder } from "../../../components/DueDate";
+import { ProgressCounts, useCompletionReport } from "@/components/ClassroomCompletion";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import BasicLayout from "../../../components/Layouts/BasicLayout";
 import { useAuth } from "../../../context/AuthContext";
@@ -61,6 +63,7 @@ const Challenges: React.FC = () => {
   const globalContext = useGlobalContext();
   const [loadedChallenges, setScenarios] = useState<ScenarioListItem[]>([]);
   const [loadedClassroomId, setLoadedClassroomId] = useState<string | null>(null);
+  const completion = useCompletionReport(activeClassroom?._id,false,loadedChallenges);
   const challenges = loadedClassroomId === activeClassroom?._id ? loadedChallenges : [];
   const [isLoading, setIsLoading] = useState(Boolean(activeClassroom?._id));
   const [isAICreateOpen, setIsAICreateOpen] = useState(false);
@@ -69,6 +72,7 @@ const Challenges: React.FC = () => {
   const [filterSelection, setFilterSelection] = useState<{ classroomId: string; value: ChallengeScheduleFilter }>({ classroomId: "", value: "all" });
   const scheduleFilter = filterSelection.classroomId === activeClassroom?._id ? filterSelection.value : "all";
   const visibleChallenges = challenges.filter((challenge) => matchesScheduleFilter(challenge, scheduleFilter));
+  const [order,setOrder] = useState<DueOrder>("asc");
   const timezone = classroomTimezone(activeClassroom?.automationSettings?.timezone);
 
   const handleProcessNow = async (challengeId: string) => {
@@ -238,7 +242,9 @@ const Challenges: React.FC = () => {
       <div className="page">
         <div className="container w-full">
           <div className="mb-6">
-            <h1 className="heading-xl">Teacher Challenges</h1>
+            <div className="flex flex-wrap items-center justify-between gap-3"><h1 className="heading-xl">Teacher Challenges</h1>
+              <button type="button" className="btn-outline" onClick={()=>navigate("/completion")}>View class completion</button>
+            </div>
             <p className="mt-2 text-sm text-text-secondary">Plan your classroom schedule and manage each challenge.</p>
           </div>
 
@@ -288,21 +294,15 @@ const Challenges: React.FC = () => {
             <div className="flex w-full flex-col gap-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="heading-md">{({ all: "All challenges", open: "Open challenges", scheduled: "Scheduled challenges", drafts: "Draft challenges", review: "Challenges needing review" })[scheduleFilter]} ({visibleChallenges.length})</h2>
+                <DueSort value={order} onChange={setOrder} />
                 {scheduleFilter !== "all" && <button type="button" className="text-sm font-medium text-text-brand hover:underline" onClick={() => setFilterSelection({ classroomId: activeClassroom?._id || "", value: "all" })}>Show all challenges</button>}
               </div>
               {visibleChallenges.length === 0 && <div className="card text-sm text-text-secondary">No challenges match this status.</div>}
                   {[...visibleChallenges]
-                    .sort((a, b) => {
-                      const aDate = new Date(
-                        a.publishAt || a.createdDate || a.createdAt || 0,
-                      ).getTime();
-                      const bDate = new Date(
-                        b.publishAt || b.createdDate || b.createdAt || 0,
-                      ).getTime();
-                      return aDate - bDate;
-                    })
+                    .sort(byDue(order))
                     .map((challenge) => {
                       const id = challenge._id || challenge.id || "";
+                      const counts = completion.report?.challenges.find(c=>c.id===id);
                       const title =
                         challenge.title ||
                         challenge.name ||
@@ -331,9 +331,14 @@ const Challenges: React.FC = () => {
                           <div className="p-4 sm:p-5">
                             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                               <div className="min-w-0 flex-1">
+                                <DueDate challenge={challenge} zone={timezone} detailed />
                                 <div className="text-base font-semibold text-text-primary sm:text-lg">
                                   {title}
                                 </div>
+                                {counts && <button type="button" className="mt-2 text-left hover:underline"
+                                  onClick={(e)=>{e.stopPropagation();navigate(`/completion?challenge=${id}${counts.missed?"&status=missed":""}`);}}>
+                                  <ProgressCounts counts={counts} />
+                                </button>}
                                 <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-sm text-text-muted">
                                   <span className="flex items-center gap-1.5">
                                     <i
@@ -343,17 +348,6 @@ const Challenges: React.FC = () => {
                                     {challenge.publishMode === "SCHEDULED"
                                       ? `Opens ${formatDateTime(challenge.publishAt, timezone)}`
                                       : "Opens when published"}
-                                  </span>
-                                  <span className="flex items-center gap-1.5">
-                                    <i
-                                      className="pi pi-clock text-xs"
-                                      aria-hidden="true"
-                                    />
-                                    Due{" "}
-                                    {formatDateTime(
-                                      challenge.submissionDeadlineAt,
-                                      timezone,
-                                    )}
                                   </span>
                                 </div>
                               </div>

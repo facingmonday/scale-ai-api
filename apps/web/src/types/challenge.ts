@@ -1,3 +1,4 @@
+import type { Completion } from "@/types/completion";
 import type { BaseSchema } from "./base";
 import type { Decision } from "./decision";
 import type { LedgerEntry } from "./ledger";
@@ -111,7 +112,8 @@ export type ChallengeLifecycleStatus =
 /**
  * Challenge model
  */
-export interface Challenge extends BaseSchema {
+export interface Challenge extends BaseSchema, Completion {
+  week?: number;
   id: string;
   classroomId: string; // Classroom ObjectId reference
   title: string;
@@ -152,6 +154,7 @@ export interface Challenge extends BaseSchema {
   ledgerEntry?: LedgerEntry;
   variables?: Record<string, unknown>; // Object where keys match variable definition keys and values are the challenge variable values
   stats?: ScenarioStats;
+  participation?: Pick<ScenarioStats, "totalEnrolled" | "submittedCount" | "missingCount">;
   teacherDebrief?: TeacherDebrief;
 }
 

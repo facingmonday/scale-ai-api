@@ -18,7 +18,11 @@ function handler(isTeacher) {
     try {
       const validate = isTeacher ? Classroom.validateAdminAccess : Classroom.validateStudentAccess;
       await validate.call(Classroom, classroomId, req.clerkUser.id, organizationId);
-      const result = await activity.getActivity({ organizationId, classroomId, studentId, offset, limit });
+      if (isTeacher && !(await require("../enrollment/enrollment.model").exists({
+        organization: organizationId, classroomId, userId: studentId, role: "member",
+      }))) return res.status(404).json({ error: "Student is not associated with this classroom" });
+      const result = await activity.getActivity({ organizationId, classroomId, studentId, offset, limit,
+        ...(isTeacher ? { includeAudit: true } : {}) });
       return res.json(result);
     } catch (error) {
       if (error.message === "Class not found") return res.status(404).json({ error: "Class not found" });

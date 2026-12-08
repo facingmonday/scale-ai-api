@@ -154,7 +154,7 @@ exports.submitWeeklyDecisions = async function (req, res) {
       variables,
       organizationId,
       clerkUserId,
-      { challengeVariableAnswers }
+      { challengeVariableAnswers, studentSubmission: true }
     );
 
     decisionReceipts.afterResponse(res, { decision, challenge: { _id: challenge._id, title: challenge.title, suppressNotifications: challenge.suppressNotifications },
@@ -331,23 +331,9 @@ exports.getSubmissionStatus = async function (req, res) {
       member._id
     );
 
-    if (!decision) {
-      return res.json({
-        success: true,
-        data: {
-          submitted: false,
-          submittedAt: null,
-        },
-      });
-    }
-
-    res.json({
-      success: true,
-      data: {
-        submitted: true,
-        submittedAt: decision.submittedAt,
-      },
-    });
+    const student = await Enrollment.findByClassAndUser(classroomId, member._id);
+    if (!student) return res.status(403).json({ error: "Not enrolled in this class" });
+    res.json({ success: true, data: require("./completion").submissionStatus(challenge, decision, student) });
   } catch (error) {
     console.error("Error getting decision status:", error);
     if (error.message === "Challenge not found") {
@@ -672,10 +658,7 @@ exports.getMissingSubmissionsForScenario = async function (req, res) {
     );
 
     // Get missing decisions
-    const missingUserIds = await Decision.getMissingSubmissions(
-      classroomId,
-      challengeId
-    );
+    const { missingUserIds } = await require("./completion").participation(challenge);
 
     // Get user details for missing decisions (lightweight query)
     const missingUsers = await Member.find({
@@ -973,7 +956,7 @@ exports.getSubmission = async function (req, res) {
     }
 
     // Get decision
-    const decision = await Decision.findById(decisionId)
+    const decision = await Decision.findOne({ _id: decisionId, organization: organizationId })
       .populate({
         path: "userId",
         select: "_id clerkUserId firstName lastName maskedEmail",
@@ -1066,11 +1049,19 @@ exports.getSubmission = async function (req, res) {
     // Remove ledgerEntryId from response to avoid duplication
     // Keep only ledgerEntry with the full populated data
     const { ledgerEntryId, ...submissionData } = submissionObj;
+    const scope = { organization: organizationId, classroomId: decision.classroomId };
+    const [challenge, enrollment] = await Promise.all([
+      Challenge.findOne({ ...scope, _id: decision.challengeId })
+        .select("isPublished publishAt isClosed isLockedForStudents submissionDeadlineAt closeSubmissionsAt").lean(),
+      decision.userId ? Enrollment.findOne({ ...scope, userId: decision.userId._id, role: "member" })
+        .select("joinedAt createdDate isRemoved removedAt").lean() : null,
+    ]);
 
     res.json({
       success: true,
       data: {
         ...submissionData,
+        ...require("./completion").completion(challenge || {}, decision, enrollment),
         ledgerEntry: ledgerEntryData,
         member: decision.userId
           ? {
@@ -1112,6 +1103,7 @@ exports.getSubmission = async function (req, res) {
  *   sortDirection?: "asc"|"desc" (default "desc"),
  *   filters?: Array<{ field: string, operator: string, value: any }>,
  *   includeJobs?: boolean (default true),
+ *   includeRoster?: boolean (include students without decisions and allow completionStatus filtering),
  * }
  */
 exports.getSubmissions = async function (req, res) {
@@ -1127,6 +1119,7 @@ exports.getSubmissions = async function (req, res) {
       sortDirection = "desc",
       filters = [],
       includeJobs = true,
+      includeRoster = false,
     } = req.body || {};
 
     if (!classroomId || !mongoose.Types.ObjectId.isValid(classroomId)) {
@@ -1211,8 +1204,13 @@ exports.getSubmissions = async function (req, res) {
       classroomId: new mongoose.Types.ObjectId(classroomId),
     };
 
+    // Expand the active roster before filtering and pagination. A missing decision
+    // stays a read-only row and never creates a simulation record.
+    const rosterStages = includeRoster
+      ? await require("./completion").searchStages(baseMatch, preLookupMatches)
+      : [{ $match: baseMatch }];
     const pipeline = [
-      { $match: baseMatch },
+      ...rosterStages,
 
       // Apply decision-native filters early
       ...(preLookupMatches.length ? [{ $match: { $and: preLookupMatches } }] : []),
@@ -1293,7 +1291,7 @@ exports.getSubmissions = async function (req, res) {
       {
         $sort: {
           [sortField]: sortDir,
-          _id: 1,
+          _id: 1, userId: 1, challengeId: 1,
         },
       },
 
@@ -1309,6 +1307,9 @@ exports.getSubmissions = async function (req, res) {
             {
               $project: {
                 generation: 1,
+                studentSubmittedAt: 1,
+                studentLastSubmittedAt: 1,
+                joinedAt: 1,
                 _id: 1,
                 classroomId: 1,
                 challengeId: 1,
@@ -1337,6 +1338,10 @@ exports.getSubmissions = async function (req, res) {
                   title: "$challenge.title",
                   isPublished: "$challenge.isPublished",
                   isClosed: "$challenge.isClosed",
+                  publishAt: "$challenge.publishAt",
+                  submissionDeadlineAt: "$challenge.submissionDeadlineAt",
+                  closeSubmissionsAt: "$challenge.closeSubmissionsAt",
+                  isLockedForStudents: "$challenge.isLockedForStudents",
                 },
                 classroom: {
                   _id: "$classroom._id",
@@ -1367,33 +1372,22 @@ exports.getSubmissions = async function (req, res) {
       },
     ];
 
-    const aggResult = await Decision.aggregate(pipeline);
+    const aggResult = await (includeRoster ? Enrollment : Decision).aggregate(pipeline);
     const data = aggResult?.[0]?.data || [];
     const total = aggResult?.[0]?.meta?.[0]?.total || 0;
 
     // ---- populate variables via existing helper ----
     // We hydrate each row into a Decision doc to reuse your existing population logic.
-    const hydrated = data.map((row) => Decision.hydrate(row));
-    await Decision.populateVariablesForMany(hydrated);
-
-    // Merge variables back into rows
-    const rowsWithVariables = data.map((row, idx) => {
-      const submissionDoc = hydrated[idx];
-      const submissionObj = submissionDoc.toObject();
-
-      // generation guard (like your existing controller)
-      const generation =
-        submissionObj.generation && typeof submissionObj.generation === "object"
-          ? {
-              ...submissionObj.generation,
-              method: submissionObj.generation.method || "MANUAL",
-            }
-          : { method: "MANUAL" };
-
+    const hydrated = data.filter((row) => row._id).map((row) => Decision.hydrate(row));
+    if (hydrated.length) await Decision.populateVariablesForMany(hydrated);
+    const variables = new Map(hydrated.map((doc) => [String(doc._id), doc.toObject().variables]));
+    const rowsWithVariables = data.map((row) => {
       return {
         ...row,
-        generation,
-        variables: submissionObj.variables || {},
+        rowKey: String(row.userId) + ":" + String(row.challengeId),
+        ...require("./completion").completion(row.challenge || {}, row, row),
+        generation: row.generation || null,
+        variables: variables.get(String(row._id)) || {},
         // Backwards-compat / convenience fields like your existing endpoint:
         member: row.member
           ? {
@@ -1404,7 +1398,7 @@ exports.getSubmissions = async function (req, res) {
               lastName: row.member.lastName,
             }
           : null,
-        processingStatus: row.processingStatus || "pending",
+        processingStatus: row.processingStatus || null,
       };
     });
 

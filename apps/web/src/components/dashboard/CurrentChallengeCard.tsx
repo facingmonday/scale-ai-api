@@ -1,3 +1,6 @@
+import { DueDate } from "../DueDate";
+import { useAuth } from "../../context/AuthContext";
+import { StudentCompletion } from "@/components/CompletionBadge";
 import React, { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useUser } from "@clerk/clerk-react";
@@ -9,16 +12,14 @@ import type { LedgerEntry } from "../../types/ledger";
 
 interface CurrentScenarioCardProps {
   challenge: ScenarioWithVariables | null;
-  submissionStatus?: {
-    submitted: boolean;
-    submittedAt: string | null;
-  } | null;
+  submissionStatus?: import("@/types/completion").SubmissionStatus | null;
 }
 
 const CurrentScenarioCard: React.FC<CurrentScenarioCardProps> = ({
   challenge,
   submissionStatus,
 }) => {
+  const {activeClassroom} = useAuth();
   const navigate = useNavigate();
   const { user } = useUser();
   const [ledgerEntry, setLedgerEntry] = useState<LedgerEntry | null>(null);
@@ -75,58 +76,22 @@ const CurrentScenarioCard: React.FC<CurrentScenarioCardProps> = ({
       };
     }
 
-    if (resultsAvailable) {
-      return {
-        label: "View results",
-        disabled: false,
-        onClick: () => navigate(`/challenge/${challengeId}`),
-        className: "btn-teal",
-      };
-    }
-
-    if (scenarioLockedOrClosed || submitted) {
-      return {
-        label: "Waiting for instructor",
-        disabled: true,
-        onClick: () => {},
-        className: "btn-outline",
-      };
-    }
-
+    const canSubmit = !scenarioLockedOrClosed && !submitted &&
+      ["PENDING", "OVERDUE"].includes(submissionStatus?.completionStatus || "");
     return {
-      label: "Submit your decisions",
+      label: canSubmit ? "Complete challenge" : submitted ? "Review submission" : "View challenge",
       disabled: false,
-      onClick: () => {
-        navigate(`/challenges/${challengeId}`);
-      },
+      onClick: () => navigate(`/challenges/${challengeId}`),
       className: "btn-teal",
     };
-  }, [
-    challenge,
-    navigate,
-    resultsAvailable,
-    scenarioLockedOrClosed,
-    challengeId,
-    submitted,
-  ]);
-
-  const secondaryCta = useMemo(() => {
-    if (!scenarioLockedOrClosed && submitted) {
-      return {
-        label: "View challenge",
-        disabled: false,
-        onClick: () => navigate(`/challenges/${challengeId}`),
-        className: "btn-outline",
-      };
-    }
-    return null;
-  }, [scenarioLockedOrClosed, submitted, navigate, challengeId]);
+  }, [challenge, challengeId, navigate, scenarioLockedOrClosed, submitted, submissionStatus]);
 
   return (
     <div className="card">
       <div className="student-dashboard-week-meta">
         <div className="flex-1 min-w-0">
           <div className="text-text-muted text-sm">Current Challenge</div>
+          {challenge && <DueDate challenge={challenge} zone={activeClassroom?.automationSettings?.timezone} detailed />}
           <div className="student-dashboard-week-title truncate">
             {challenge ? challenge?.title : "No active challenge yet"}
           </div>
@@ -139,9 +104,7 @@ const CurrentScenarioCard: React.FC<CurrentScenarioCardProps> = ({
                 ? "Results available"
                 : scenarioLockedOrClosed
                 ? "Closed (results pending)"
-                : submitted
-                ? "Submitted"
-                : "Open (needs decision)"}
+                : "Open"}
             </span>
           ) : (
             <span className="badge badge-warning min-w-0 max-w-full whitespace-normal break-words text-center">
@@ -151,6 +114,7 @@ const CurrentScenarioCard: React.FC<CurrentScenarioCardProps> = ({
         </div>
       </div>
 
+      {challenge && <StudentCompletion data={submissionStatus} />}
       {challenge && (
         <p className="student-dashboard-week-description max-h-24 overflow-y-auto">
           {challenge?.description ||
@@ -166,16 +130,6 @@ const CurrentScenarioCard: React.FC<CurrentScenarioCardProps> = ({
       )}
 
       <div className="student-dashboard-primary-cta-row">
-        {secondaryCta && (
-          <button
-            type="button"
-            className={secondaryCta.className}
-            disabled={secondaryCta.disabled}
-            onClick={secondaryCta.onClick}
-          >
-            {secondaryCta.label}
-          </button>
-        )}
         <button
           type="button"
           className={primaryCta.className}

@@ -9,7 +9,7 @@ const Profile = require("../profile/profile.model");
 const SeatClaim = require("../licensing/seatClaim.model");
 const { getClassroomAttention } = require("./classroomAttention.service");
 
-test("attention report scopes every source and checks only five published, past-due challenges", async (t) => {
+test("attention report scopes every source and checks only five published challenges with closed submissions", async (t) => {
   await setupTestDb();
   t.after(teardownTestDb);
   const id = () => new mongoose.Types.ObjectId();
@@ -34,11 +34,12 @@ test("attention report scopes every source and checks only five published, past-
     ...scope, userId, role: "member", isRemoved: userId === removedStudentId, joinedAt,
   })));
   const challengeDocs = Array.from({ length: 6 }, (_, index) => ({
-    ...scope, _id: id(), title: `Challenge ${index}`, isPublished: true,
+    ...scope, _id: id(), title: `Challenge ${index}`, isPublished: true, isLockedForStudents: true,
     submissionDeadlineAt: new Date(`2026-09-${String(index + 8).padStart(2, "0")}`),
   }));
   await Challenge.collection.insertMany([
     ...challengeDocs,
+    { ...scope, title: "Overdue but open", isPublished: true, submissionDeadlineAt: new Date("2026-09-15") },
     { ...scope, title: "Draft", isPublished: false, submissionDeadlineAt: new Date("2026-09-15") },
     { ...scope, title: "Future", isPublished: true, submissionDeadlineAt: new Date("2026-09-16") },
     { ...scope, title: "Not started", isPublished: true, publishAt: new Date("2026-09-16"), submissionDeadlineAt: new Date("2026-09-15") },
@@ -56,7 +57,7 @@ test("attention report scopes every source and checks only five published, past-
     { ...scope, classroomId: otherClassroom, userId: studentId, status: "active", claimedAt: now },
   ]);
   await Decision.collection.insertMany(challengeDocs.flatMap((challenge) => [
-    { ...scope, userId: goodStudentId, challengeId: challenge._id },
+    { ...scope, userId: goodStudentId, studentSubmittedAt: now, challengeId: challenge._id },
     { ...scope, userId: studentId, challengeId: challenge._id, generation: { method: "DEFAULTS" } },
     { ...scope, organization: otherOrganization, userId: studentId, challengeId: id(), generation: { method: "MANUAL" } },
   ]));
@@ -66,10 +67,10 @@ test("attention report scopes every source and checks only five published, past-
   assert.deepEqual(result.counts, { all: 1, submissions: 1, setup: 1, access: 1 });
   assert.equal(result.students[0].studentId, String(studentId));
   assert.equal(result.students[0].missedCount, 5);
-  assert.doesNotMatch(result.students[0].issues[0].detail, /Challenge 0|Draft|Future|Other/);
+  assert.doesNotMatch(result.students[0].issues[0].detail, /Challenge 0|Draft|Future|Other|Overdue but open/);
 
   // The close-submissions time is a fallback when no due date was configured.
-  await Challenge.collection.insertOne({ ...scope, title: "Close fallback", isPublished: true, closeSubmissionsAt: new Date("2026-09-15") });
+  await Challenge.collection.insertOne({ ...scope, title: "Close fallback", isPublished: true, isClosed: true, closeSubmissionsAt: new Date("2026-09-15") });
   const fallback = await getClassroomAttention({ classroomId, organizationId, now });
   assert.match(fallback.students.find((student) => student.studentId === String(studentId)).issues[0].detail, /Close fallback/);
 });

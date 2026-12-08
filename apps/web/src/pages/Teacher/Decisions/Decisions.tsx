@@ -1,3 +1,4 @@
+import { CompletionFilter, CompletionBadge } from "@/components/CompletionBadge";
 import React, { useEffect, useState, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import BasicLayout from "../../../components/Layouts/BasicLayout";
@@ -106,7 +107,8 @@ const Decisions: React.FC = () => {
   ]);
   
   // Sorting state
-  const [sortField, setSortField] = useState<string>("submittedAt");
+  const [completionFilter, setCompletionFilter] = useState("");
+  const [sortField, setSortField] = useState<string>("studentSubmittedAt");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   
   const [showExportDialog, setShowExportDialog] = useState(false);
@@ -138,6 +140,8 @@ const Decisions: React.FC = () => {
         // Build filters array
         const filters: Array<{ field: string; operator: string; value: unknown }> = [];
         
+        if (completionFilter) filters.push({ field: "completionStatus", operator: "eq", value: completionFilter });
+
         // Challenge filter
         if (selectedScenario) {
           const challengeId = selectedScenario._id || (selectedScenario as Challenge & { id?: string }).id;
@@ -173,10 +177,11 @@ const Decisions: React.FC = () => {
           classroomId: activeClassroom._id,
           page,
           pageSize: rows,
-          sortField: backendSortField || "submittedAt",
+          sortField: backendSortField || "studentSubmittedAt",
           sortDirection: sortOrder || "desc",
           filters,
           includeJobs: false,
+          includeRoster: true,
         });
 
         const responseData = response.data || [];
@@ -191,7 +196,7 @@ const Decisions: React.FC = () => {
         if (!silent) setIsLoading(false);
       }
     },
-    [activeClassroom, first, rows, selectedScenario, selectedStudent, selectedStudentId, processingStatusFilter, storeTypeFilter, sortField, sortOrder]
+    [activeClassroom, first, rows, completionFilter, storeTypeFilter, selectedScenario, selectedStudent, selectedStudentId, processingStatusFilter, sortField, sortOrder]
   );
 
   // Fetch challenges for autocomplete
@@ -396,7 +401,7 @@ const Decisions: React.FC = () => {
     if (!activeClassroom?._id) return;
     void fetchSubmissions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeClassroom, first, rows, selectedScenario, selectedStudent, selectedStudentId, processingStatusFilter, storeTypeFilter, sortField, sortOrder]);
+  }, [activeClassroom, first, rows, completionFilter, storeTypeFilter, selectedScenario, selectedStudent, selectedStudentId, processingStatusFilter, sortField, sortOrder]);
 
   const handleExport = async () => {
     // Export functionality removed since it requires challengeId
@@ -425,6 +430,7 @@ const Decisions: React.FC = () => {
 
   // Check if any filters are active
   const hasActiveFilters = Boolean(
+    completionFilter ||
     selectedScenario ||
     selectedStudent ||
     selectedStudentId ||
@@ -875,6 +881,7 @@ const Decisions: React.FC = () => {
                         panelClassName="p-autocomplete-panel"
                       />
                     </div>
+                    <CompletionFilter value={completionFilter} onChange={(v) => { setFirst(0); setCompletionFilter(v); }} />
                     <div className="min-w-[200px]">
                       <label
                         htmlFor="profile-type-filter"
@@ -994,10 +1001,10 @@ const Decisions: React.FC = () => {
                   value={decisions}
                   emptyMessage="No decisions found"
                   loading={isLoading}
-                  dataKey="_id"
+                  dataKey="rowKey"
                   onRowClick={(e) => {
                     const decision = e.data as SubmissionWithProcessingStatus;
-                    navigate(`/decisions/${decision._id}`);
+                    if (decision._id) navigate(`/decisions/${decision._id}`);
                   }}
                   selectionMode="single"
                   lazy
@@ -1033,55 +1040,11 @@ const Decisions: React.FC = () => {
                     </div>
                   }
                 >
-                  <Column
-                    header=""
-                    sortable
-                    sortField="generation.method"
-                    style={{
-                      width: "48px",
-                      minWidth: "40px",
-                      maxWidth: "56px",
-                      textAlign: "center",
-                    }}
-                    body={(rowData) => {
-                      const method = rowData?.generation?.method;
-                      const tooltip = method
-                        ? getDecisionGenerationMethodLabel(method)
-                        : "Unknown generation method";
-                      let icon = null;
-                      switch (method) {
-                        case "MANUAL":
-                          icon = "pi pi-pencil";
-                          break;
-                        case "AI":
-                          icon = "pi pi-robot";
-                          break;
-                        case "FORWARDED_PREVIOUS":
-                          icon = "pi pi-arrow-right-arrow-left";
-                          break;
-                        case "AI_FALLBACK":
-                          icon = "pi pi-exclamation-triangle";
-                          break;
-                        case "DEFAULTS":
-                          icon = "pi pi-sliders-h";
-                          break;
-                      }
-                      return (
-                        <span
-                          title={tooltip}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            width: "100%",
-                            fontSize: "1.2rem",
-                          }}
-                        >
-                          <i className={icon || "pi"} aria-label={tooltip} />
-                        </span>
-                      );
-                    }}
-                  />
+                  <Column header="Completion" body={(row) => <CompletionBadge data={row} />} />
+                  <Column header="Student submitted" sortable sortField="studentSubmittedAt"
+                    body={(row) => row.studentSubmittedAt ? new Date(row.studentSubmittedAt).toLocaleString() : "—"} />
+                  <Column header="Decision source" sortable sortField="generation.method"
+                    body={(row) => row.generation?.method ? getDecisionGenerationMethodLabel(row.generation.method) : "No decision"} />
                   <Column
                     header="Name"
                     sortable

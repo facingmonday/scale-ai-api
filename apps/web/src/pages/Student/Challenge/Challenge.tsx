@@ -1,3 +1,5 @@
+import { DueDate } from "../../../components/DueDate";
+import { StudentCompletion } from "@/components/CompletionBadge";
 import React, {
   useCallback,
   useEffect,
@@ -8,11 +10,11 @@ import React, {
 import { useClerk } from "@clerk/clerk-react";
 import axios from "axios";
 import { AuthenticationRequiredError } from "@/services/authenticatedRequest";
+import { recordChallengeView } from "@/services/challengeActivity";
 import { readChallengeDraft, writeChallengeDraft, clearChallengeDraft, persistChallengeDraft } from "@/utils/challengeDraft";
 import { useParams, useNavigate } from "react-router-dom";
 import { Dialog } from "primereact/dialog";
 import { Button } from "primereact/button";
-import { Tooltip } from "primereact/tooltip";
 import BasicLayout from "../../../components/Layouts/BasicLayout";
 import challengeService from "../../../services/challenge";
 import decisionService from "../../../services/decision";
@@ -36,7 +38,6 @@ import {
 import type { VariableDefinitionWithValue } from "@/types/decision";
 import {
   getDecisionGenerationMethodLabel,
-  getDecisionGenerationMethodBadgeClass,
 } from "@/constants";
 import LedgerVisualization from "@/components/LedgerVisualization";
 import LoadingOverlay from "../../../components/LoadingOverlay";
@@ -70,6 +71,14 @@ const ScenarioPage: React.FC = () => {
     VariableDefinitionWithValue[]
   >([]);
   const [error, setError] = useState<string | null>(null);
+  const viewedChallengeId = !isLoading && !isLoadingStore && !error && challenge && challenge._id === id ? challenge._id : null;
+  useEffect(() => {
+    if (!viewedChallengeId) return;
+    const controller = new AbortController();
+    // A successful render records access; telemetry must never block the student's work.
+    void recordChallengeView(viewedChallengeId, controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [viewedChallengeId]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(false);
   const operationInProgress = useRef(false);
@@ -451,7 +460,7 @@ const ScenarioPage: React.FC = () => {
           }
           const savedDecision = (savedResponse.data ?? savedResponse) as Decision;
           signal.throwIfAborted();
-          setScenario((current) => current ? { ...current, decision: savedDecision } : current);
+          setScenario((current) => current ? { ...current, decision: savedDecision, completionStatus: "COMPLETED", completedByStudent: true, studentSubmittedAt: savedDecision.studentSubmittedAt, studentLastSubmittedAt: savedDecision.studentLastSubmittedAt } : current);
           clearChallengeDraft(draftKey);
           hasPendingAnswers.current = false;
           setDraftRestored(false);
@@ -535,9 +544,9 @@ const ScenarioPage: React.FC = () => {
 
   const decision = challenge?.decision as Decision | undefined;
   const hasAutomaticAnswers =
-    !!decision?.generation?.method && decision.generation.method !== "MANUAL";
+    !!decision && !challenge?.completedByStudent;
 
-  const hasSubmission = !!decision;
+  const hasSubmission = !!challenge?.completedByStudent;
   const challengeLocked = isChallengeLockedForStudents(challenge);
   const isReadOnly =
     !challenge?.isPublished ||
@@ -547,7 +556,7 @@ const ScenarioPage: React.FC = () => {
     !!challenge?.isPublished &&
     !challengeLocked &&
     hasStore;
-  const showSubmissionVariables = !(challengeLocked && !hasSubmission);
+  const showSubmissionVariables = !(challengeLocked && !decision);
   const showUnsavedBanner =
     form.formState.isDirty && !isReadOnly && showSubmissionVariables;
 
@@ -589,7 +598,7 @@ const ScenarioPage: React.FC = () => {
     return () => window.clearInterval(intervalId);
   }, [fetchScenario, isCalculatingResults]);
 
-  const deadlineAt = challenge?.submissionDeadlineAt;
+  const deadlineAt = challenge?.submissionDeadlineAt || challenge?.closeSubmissionsAt;
   const submissionDeadline = useMemo(() => {
     if (!deadlineAt) return null;
     const date = new Date(deadlineAt);
@@ -635,6 +644,7 @@ const ScenarioPage: React.FC = () => {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-6">
                 <div className="flex items-center gap-3">
                   <h1 className="heading-xl">
+                    <DueDate challenge={challenge} zone={activeClassroom?.automationSettings?.timezone} detailed />
                     {challenge.title ||
                       (challenge as Challenge & { name?: string }).name}
                   </h1>
@@ -643,26 +653,7 @@ const ScenarioPage: React.FC = () => {
                       {scenarioStatus.label}
                     </span>
                   )}
-                  {hasSubmission && decision && (
-                    <>
-                      {decision.submittedAt && (
-                        <Tooltip
-                          target=".decision-badge"
-                          position="bottom"
-                          content={new Date(
-                            decision.submittedAt
-                          ).toLocaleString()}
-                        />
-                      )}
-                      <span
-                        className={`decision-badge badge ${getDecisionGenerationMethodBadgeClass(decision.generation?.method)}`}
-                      >
-                        {getDecisionGenerationMethodLabel(
-                          decision.generation?.method
-                        )}
-                      </span>
-                    </>
-                  )}
+                  <StudentCompletion data={challenge} method={decision?.generation?.method} />
                 </div>
 
                 <div className="flex items-center gap-3 sm:justify-end">
@@ -717,7 +708,7 @@ const ScenarioPage: React.FC = () => {
               )}
 
               {submissionDeadline && !challengeLocked && (
-                <SubmissionDeadlineCard deadline={submissionDeadline} />
+                <SubmissionDeadlineCard zone={activeClassroom?.automationSettings?.timezone} deadline={submissionDeadline} />
               )}
 
               {!isLoadingStore && !hasStore && (
@@ -773,16 +764,6 @@ const ScenarioPage: React.FC = () => {
                           : "View your submitted answers for this challenge."
                         : "Answer the questions for this challenge."
                     }
-                  />
-                </div>
-              )}
-
-              {challengeLocked && !hasSubmission && (
-                <div className="mb-6">
-                  <Alert
-                    variant="info"
-                    title="No Decision"
-                    message="You did not make a decision for this challenge."
                   />
                 </div>
               )}

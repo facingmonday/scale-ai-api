@@ -10,9 +10,8 @@ const MISSED_THRESHOLD = 2;
 
 function buildReport({ classroomId, enrollments, challenges, decisions, profiles, claims, now }) {
   const profilesByUser = new Map(profiles.map((profile) => [String(profile.userId), profile]));
-  const manualDecisions = new Set(decisions
-    // Legacy decisions predate generation metadata and were student submissions.
-    .filter((decision) => !decision.generation?.method || decision.generation.method === "MANUAL")
+  const submittedDecisions = new Set(decisions
+    .filter(require("../decision/completion").hasStudentSubmission)
     .map((decision) => `${decision.userId}:${decision.challengeId}`));
   const claimsByUser = new Map();
   for (const claim of claims) {
@@ -33,13 +32,13 @@ function buildReport({ classroomId, enrollments, challenges, decisions, profiles
     // Do not infer missed work when the enrollment date is unknown.
     const eligible = joinedAt ? challenges.filter((challenge) =>
       new Date(challenge.reviewAt).getTime() > new Date(joinedAt).getTime()) : [];
-    const missed = eligible.filter((challenge) => !manualDecisions.has(`${studentId}:${challenge._id}`));
+    const missed = eligible.filter((challenge) => !submittedDecisions.has(`${studentId}:${challenge._id}`));
 
     if (missed.length >= MISSED_THRESHOLD) {
       issues.push({
         category: "submissions",
         title: "Repeated missed submissions",
-        detail: `No student submission for ${missed.length} of ${eligible.length} recent past-due challenges: ${missed.map((challenge) => challenge.title).join(", ")}.`,
+        detail: `No student submission for ${missed.length} of ${eligible.length} recent closed challenges: ${missed.map((challenge) => challenge.title).join(", ")}.`,
         actionLabel: "Review submissions",
         href,
       });
@@ -109,9 +108,19 @@ async function getClassroomAttention({ classroomId, organizationId, now = new Da
         classroomId: new mongoose.Types.ObjectId(classroomId),
         organization: new mongoose.Types.ObjectId(organizationId),
         isPublished: true,
-        $or: [{ publishAt: null }, { publishAt: { $lte: now } }],
+        week: { $ne: 0 },
+        $and: [
+          { $or: [{ publishAt: null }, { publishAt: { $lte: now } }] },
+          { $or: [{ isClosed: true }, { isLockedForStudents: true }] },
+        ],
       } },
-      { $addFields: { reviewAt: { $ifNull: ["$submissionDeadlineAt", "$closeSubmissionsAt"] } } },
+      { $addFields: { reviewAt: { $ifNull: [
+        "$submissionDeadlineAt", "$closeSubmissionsAt",
+        { $last: { $map: {
+          input: { $filter: { input: "$activityHistory", cond: { $eq: ["$$this.action", "submissions_closed"] } } },
+          in: "$$this.at",
+        } } },
+      ] } } },
       { $match: { reviewAt: { $type: "date", $lt: now } } },
       { $sort: { reviewAt: -1, _id: -1 } },
       { $limit: RECENT_CHALLENGE_LIMIT },
@@ -126,7 +135,7 @@ async function getClassroomAttention({ classroomId, organizationId, now = new Da
       .sort({ claimedAt: -1, _id: -1 }).lean(),
     challenges.length ? Decision.find({
       ...studentScope, challengeId: { $in: challenges.map((challenge) => challenge._id) },
-    }).select("userId challengeId generation.method").lean() : [],
+    }).select("userId challengeId studentSubmittedAt").lean() : [],
   ]) : [[], [], []];
   return buildReport({ classroomId, enrollments, challenges, decisions, profiles, claims, now });
 }

@@ -24,6 +24,7 @@ const NotificationSchema = new mongoose.Schema(
         challengeId: { type: mongoose.Schema.Types.ObjectId, required: true },
         classroomId: { type: mongoose.Schema.Types.ObjectId, required: true },
         savedAt: { type: Date, required: true },
+        activityEventId: { type: mongoose.Schema.Types.ObjectId, default: null },
         kind: { type: String, enum: ["submit", "update"], required: true },
       }, { _id: false }),
       default: undefined,

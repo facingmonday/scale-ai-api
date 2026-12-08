@@ -1,3 +1,4 @@
+import type { Completion } from "@/types/completion";
 export type GradeMode = "AUTOMATIC" | "POINTS" | "EXCUSED";
 export interface GradeChange {
   revision: number;
@@ -25,7 +26,7 @@ export interface GradeColumn {
   exclusionRevision: number;
   exclusionReason: string;
 }
-export interface GradeCell {
+export interface GradeCell extends Completion {
   challengeId: string;
   pointsPossible: number | null;
   automaticPoints: number | null;
@@ -75,6 +76,8 @@ export interface Gradebook {
   limit: number;
 }
 export interface GradeFilters {
+  dueDate: string;
+  dueOrder: "asc" | "desc";
   search: string;
   sort: "name" | "earned" | "percentage";
   direction: "asc" | "desc";

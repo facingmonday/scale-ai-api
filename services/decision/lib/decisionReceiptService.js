@@ -84,7 +84,7 @@ async function record(snapshot) {
     title: `${kind === "update" ? "Updated submission receipt" : "Submission receipt"}: ${challenge.title}`,
     message: "Your decisions were saved successfully.", templateSlug: "decision-receipt",
     decisionReceipt: { decisionId: decision._id, challengeId: challenge._id,
-      classroomId: classroom._id, savedAt, kind },
+      classroomId: classroom._id, savedAt, kind, activityEventId: decision.lastActivityEventId || null },
     templateData: {
       challenge: { title: challenge.title }, classroom: { name: classroom.name },
       variables: decision.variables || {}, challengeVariableAnswers: decision.challengeVariableAnswers || {},

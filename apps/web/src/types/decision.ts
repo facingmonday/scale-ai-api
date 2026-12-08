@@ -1,3 +1,4 @@
+import type { Completion } from "@/types/completion";
 import type { BaseSchema } from "./base";
 import type { LedgerEntry } from "./ledger";
 import type { VariableDefinition } from "./variableDefinition";
@@ -24,7 +25,7 @@ export interface SubmissionPopulatedUser {
 /**
  * Decision model
  */
-export interface Decision extends BaseSchema {
+export interface Decision extends BaseSchema, Completion {
   classroomId: string; // Classroom ObjectId reference
   challengeId: string; // Challenge ObjectId reference
   userId: string | SubmissionPopulatedUser; // Member ObjectId reference or populated object

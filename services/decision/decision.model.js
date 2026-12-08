@@ -47,6 +47,18 @@ function normalizeAbsencePunishmentLevel(value) {
  *               type: string
  *             meta:
  *               type: object
+ *         studentSubmittedAt:
+ *           type: string
+ *           format: date-time
+ *           nullable: true
+ *           readOnly: true
+ *           description: First accepted student submission, independent of decision generation.
+ *         studentLastSubmittedAt:
+ *           type: string
+ *           format: date-time
+ *           nullable: true
+ *           readOnly: true
+ *           description: Most recent accepted student submission.
  *         submittedAt:
  *           type: string
  *           format: date-time
@@ -82,6 +94,8 @@ const submissionSchema = new mongoose.Schema({
     ref: "Member",
     required: true,
   },
+  studentSubmittedAt: { type: Date, default: null },
+  studentLastSubmittedAt: { type: Date, default: null },
   // Tracks how this decision was created (manual student decision vs automation).
   // NOTE: This is separate from createdBy/updatedBy (which may still be the student).
   generation: {
@@ -107,6 +121,7 @@ const submissionSchema = new mongoose.Schema({
       default: null,
     },
   },
+  lastActivityEventId: { type: mongoose.Schema.Types.ObjectId, default: null },
   submittedAt: {
     type: Date,
     default: Date.now,
@@ -329,6 +344,11 @@ submissionSchema.statics.createSubmission = async function (
     challengeVariableAnswers,
   });
 
+  // Only the authenticated student submit route supplies this flag.
+  if (createOptions.studentSubmission === true) {
+    decision.studentSubmittedAt = decision.studentLastSubmittedAt = decision.submittedAt;
+  }
+
   // Optional generation metadata (defaults to MANUAL if not provided)
   if (createOptions && typeof createOptions === "object") {
     const gen = createOptions.generation;
@@ -342,26 +362,32 @@ submissionSchema.statics.createSubmission = async function (
     }
   }
 
-  await decision.save();
+  // Persist answers, provenance, and their audit snapshot as one accepted write.
+  await this.db.transaction(async (session) => {
+    await decision.save({ session });
 
-  // Create variable values if provided
-  if (variablesToSave && Object.keys(variablesToSave).length > 0) {
-    const variableEntries = Object.entries(variablesToSave);
-    const variableDocs = variableEntries.map(([key, value]) => ({
-      classroomId,
-      appliesTo: "decision",
-      ownerId: decision._id,
-      variableKey: key,
-      value: value,
-      organization: organizationId,
-      createdBy: clerkUserId,
-      updatedBy: clerkUserId,
-    }));
+    // Create variable values if provided
+    if (variablesToSave && Object.keys(variablesToSave).length > 0) {
+      const variableEntries = Object.entries(variablesToSave);
+      const variableDocs = variableEntries.map(([key, value]) => ({
+        classroomId,
+        appliesTo: "decision",
+        ownerId: decision._id,
+        variableKey: key,
+        value: value,
+        organization: organizationId,
+        createdBy: clerkUserId,
+        updatedBy: clerkUserId,
+      }));
 
-    if (variableDocs.length > 0) {
-      await VariableValue.insertMany(variableDocs);
+      if (variableDocs.length > 0) {
+        await VariableValue.insertMany(variableDocs, { session });
+      }
     }
-  }
+
+    await require("../studentActivity/tracking").recordDecision(decision, variablesToSave, "submit", session);
+    await decision.save({ session });
+  }, { readPreference: "primary", readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } });
 
   // Return decision with variables populated (auto-loaded via plugin)
   const createdSubmission = await this.findOne({
@@ -510,12 +536,15 @@ submissionSchema.statics.updateSubmission = async function (
 
     // A student's accepted update replaces automatic participation metadata.
     // The answers and classification commit together with the decision values.
+    currentDecision.studentLastSubmittedAt = new Date();
+    currentDecision.studentSubmittedAt ??= currentDecision.studentLastSubmittedAt;
     currentDecision.generation = {
       method: "MANUAL",
       forwardedFromScenarioId: null,
       forwardedFromSubmissionId: null,
       meta: null,
     };
+    await require("../studentActivity/tracking").recordDecision(currentDecision, variablesToSave, "update", session);
     await currentDecision.save({ session });
   }, {
     readPreference: "primary",

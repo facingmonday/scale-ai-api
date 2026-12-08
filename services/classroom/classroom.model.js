@@ -492,6 +492,8 @@ classroomSchema.statics.getDashboard = async function (
     ? {
         id: activeScenario._id,
         title: activeScenario.title,
+        submissionDeadlineAt: activeScenario.submissionDeadlineAt,
+        closeSubmissionsAt: activeScenario.closeSubmissionsAt,
         description: activeScenario.description,
         variables: activeScenario.variables,
         isPublished: activeScenario.isPublished,
@@ -508,15 +510,9 @@ classroomSchema.statics.getDashboard = async function (
     MetricDefinition.selectLeaderboardDefinitions(leaderboardDefinitions);
 
   const [submissionsCompleted, categories, pendingApprovals] = await Promise.all([
-    // Loading decisions just to count them also hydrates jobs, members, ledger
-    // entries, and triggers per-decision variable queries in post-init hooks.
     activeScenario
-      ? Decision.countDocuments({
-          classroomId,
-          organization: organizationId,
-          challengeId: activeScenario._id,
-        })
-      : 0,
+      ? require("../decision/completion").participation(activeScenario)
+      : { submittedCount: 0, totalEnrolled: studentCount },
     Promise.all(
       leaderboardSelections.map(({ definition, direction }) =>
         buildLeaderboardCategory({
@@ -553,7 +549,8 @@ classroomSchema.statics.getDashboard = async function (
     isActive: classDoc.isActive,
     students: studentCount,
     activeScenario: activeScenarioData,
-    submissionsCompleted: submissionsCompleted,
+    submissionsCompleted: submissionsCompleted.submittedCount,
+    eligibleStudents: submissionsCompleted.totalEnrolled,
     leaderboardTop10: leaderboardTop10,
     leaderboardMetric: leaderboardMetric,
     leaderboards,
@@ -593,6 +590,7 @@ classroomSchema.statics.getStudentDashboard = async function (
         week: visibleScenario.week,
         publishAt: visibleScenario.publishAt,
         submissionDeadlineAt: visibleScenario.submissionDeadlineAt,
+        closeSubmissionsAt: visibleScenario.closeSubmissionsAt,
         automationStatus: visibleScenario.automationStatus,
       }
     : null;
@@ -620,7 +618,8 @@ classroomSchema.statics.getStudentDashboard = async function (
     metricDefinitions,
     variableDefinitions,
     releasedChallenges,
-    completedChallengeCount,
+    publishedChallenges,
+    enrollment,
   ] = await Promise.all([
     Profile.findOne({
       classroomId,
@@ -653,14 +652,15 @@ classroomSchema.statics.getStudentDashboard = async function (
     })
       .sort({ week: -1, createdDate: -1 })
       .lean(),
-    Challenge.countDocuments({
-      classroomId,
-      organization: organizationId,
-      isPublished: true,
-      isClosed: true,
-    }),
+    Challenge.find({ classroomId, organization: organizationId, isPublished: true, week: { $ne: 0 } }).select("_id").lean(),
+    Enrollment.findByClassAndUser(classroomId, memberId).lean(),
   ]);
 
+  const completedChallengeCount = await Decision.countDocuments({
+    classroomId, organization: organizationId, userId: memberId,
+    challengeId: { $in: publishedChallenges.map((c) => c._id) },
+    studentSubmittedAt: { $type: "date" },
+  });
   const challengeIds = releasedChallenges.map((challenge) => challenge._id);
   const [studentEntries, outcomes] = challengeIds.length
     ? await Promise.all([
@@ -793,11 +793,9 @@ classroomSchema.statics.getStudentDashboard = async function (
     isActive: classDoc.isActive,
     activeScenario: activeScenarioData,
     decision: submissionData,
-    submissionStatus: decision
-      ? { submitted: true, submittedAt: decision.submittedAt }
-      : visibleScenario
-        ? { submitted: false, submittedAt: null }
-        : null,
+    submissionStatus: visibleScenario
+      ? require("../decision/completion").submissionStatus(visibleScenario, decision, enrollment)
+      : null,
     profile,
     metricDefinitions,
     latestResult,
@@ -1376,6 +1374,7 @@ classroomSchema.statics.deleteClassroom = async function (
   };
 
   // 1. Delete all notifications related to this classroom
+  await require("../studentActivity/tracking").deleteTracking({ organization: organizationId, classroomId });
   const notificationsResult = await Notification.deleteMany({
     "modelData.classroom": classroomId,
   });

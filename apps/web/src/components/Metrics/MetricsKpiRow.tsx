@@ -18,7 +18,7 @@ import {
 } from "../../utils/formatMetric";
 
 type Props = {
-  entry: LedgerEntry | null | undefined;
+  entry: Pick<LedgerEntry, "metrics"> | null | undefined;
   definitions: MetricDefinition[];
   emptyValue?: string;
 };

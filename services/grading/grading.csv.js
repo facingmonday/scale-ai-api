@@ -1,3 +1,4 @@
+const { dueDayFormatter } = require("../../lib/challengeDue");
 const {
   loadContext,
   orderedRoster,
@@ -34,7 +35,7 @@ function header(layout, challengeColumns) {
         ...identity,
         ...challengeColumns.map(
           (c) =>
-            `${c.title} [${c.id}] (${c.pointsPossible ?? "ungraded"} points)`,
+            `${c.dueDate ? c.dueDate + " — " : ""}${c.title} [${c.id}] (${c.pointsPossible ?? "ungraded"} points)${c.dueDate ? "" : " — No due date set"}`,
         ),
         "Earned points",
         "Counted possible points",
@@ -45,12 +46,16 @@ function header(layout, challengeColumns) {
         ...identity,
         "Challenge ID",
         "Challenge",
+        "Due Date",
         "Maximum points",
         "Automatic points",
         "Effective points",
         "Status",
         "Reason code",
         "Submission provenance",
+        "Completion Status",
+        "Completed by Student",
+        "Student Submitted At",
         "Included in total",
         "Adjustment mode",
         "Adjustment reason",
@@ -86,12 +91,14 @@ function rowValues(row, layout, challengeColumns, evaluatedAt) {
     ...identity,
     c.challengeId,
     challengeColumns[i].title,
+    challengeColumns[i].dueDate,
     c.pointsPossible,
     c.automaticPoints,
     c.effectivePoints,
     c.status,
     c.reasonCode,
     c.generationMethod,
+    ...require("../decision/completion").csvCompletion(c),
     c.includedInTotal,
     c.adjustment?.mode,
     c.adjustment?.reason,
@@ -107,7 +114,11 @@ async function prepareExport(options, layout) {
     throw fail("Export layout must be gradebook or detailed.");
   const context = await loadContext(options);
   const roster = await orderedRoster(context);
-  const challengeColumns = columns(context);
+  const day = dueDayFormatter(context.timezone);
+  const challengeColumns = columns(context).map((c) => ({
+    ...c,
+    dueDate: day(c.dueAt),
+  }));
   const evaluatedAt = context.now.toISOString();
   async function* chunks() {
     yield "\uFEFF" + line(header(layout, challengeColumns));

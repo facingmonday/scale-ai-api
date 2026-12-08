@@ -1,3 +1,6 @@
+import { classroomTimezone } from "../../../utils/challengeCalendar";
+import { DueDate, byDue, DueSort, type DueOrder } from "../../../components/DueDate";
+import { ClassroomCompletionSummary, ProgressCounts, useCompletionReport } from "@/components/ClassroomCompletion";
 import React, {
   useState,
   useEffect,
@@ -47,6 +50,7 @@ const PLAN_LABELS: Record<string, string> = {
 };
 
 const Dashboard: React.FC = () => {
+  const [dueOrder,setDueOrder] = useState<DueOrder>("asc");
   const { activeClassroom, userRole, billing, setNewActiveClassroom } = useAuth();
   const navigate = useNavigate();
   const globalContext = useGlobalContext();
@@ -206,13 +210,14 @@ const Dashboard: React.FC = () => {
       return status === "Completed" || status === "Closed";
     }).length;
     const enrolledStudents = dashboard?.students ?? 0;
+    const eligibleStudents = dashboard?.eligibleStudents ?? enrolledStudents;
     const hasActiveChallenge = lifecycleStatuses.includes("Open");
     const completionRate =
-      hasActiveChallenge && enrolledStudents > 0
+      hasActiveChallenge && eligibleStudents > 0
         ? Math.min(
             100,
             Math.round(
-              ((dashboard?.submissionsCompleted ?? 0) / enrolledStudents) * 100
+              ((dashboard?.submissionsCompleted ?? 0) / eligibleStudents) * 100
             )
           )
         : null;
@@ -227,7 +232,7 @@ const Dashboard: React.FC = () => {
       hasActiveChallenge,
       enrolledStudents,
     };
-  }, [challenges, dashboard?.students, dashboard?.submissionsCompleted]);
+  }, [challenges, dashboard?.students, dashboard?.eligibleStudents, dashboard?.submissionsCompleted]);
 
   const attentionRefreshKey = JSON.stringify([
     rosterRefreshKey,
@@ -238,6 +243,7 @@ const Dashboard: React.FC = () => {
     ]),
   ]);
 
+  const completion = useCompletionReport(classroomId, false, attentionRefreshKey);
   // Fetch dashboard once; pass it to child components that need it.
   const fetchDashboard = useCallback(async (silent = false) => {
     if (!classroomId) {
@@ -388,7 +394,7 @@ const Dashboard: React.FC = () => {
 
   const formatDateTime = (date: string | Date | null | undefined) => {
     if (!date) return "—";
-    return new Date(date).toLocaleString();
+    return new Date(date).toLocaleString(undefined, {timeZone:classroomTimezone(activeClassroom?.automationSettings?.timezone)});
   };
 
   const statusBodyTemplate = (rowData: Challenge) => {
@@ -512,6 +518,7 @@ const Dashboard: React.FC = () => {
                               </span>
                               <span className="flex items-center gap-1.5 bg-ui-surface-hover px-2.5 py-1 rounded-md">
                                 <i className="pi pi-play text-brand-blue" />
+                                {db?.activeScenario && <DueDate challenge={db.activeScenario} zone={cls.automationSettings?.timezone} />}
                                 Active Challenge: <strong className="text-text-primary">{activeScenarioTitle}</strong>
                               </span>
                               {pendingApprovals > 0 && (
@@ -679,6 +686,7 @@ const Dashboard: React.FC = () => {
                     <p className="text-sm text-text-muted mt-1">
                       Next scheduled challenge:{" "}
                       <strong className="text-text-primary">
+                        <DueDate challenge={nextScheduledScenario} zone={activeClassroom.automationSettings?.timezone} />
                         {nextScheduledScenario.title}
                       </strong>{" "}
                       opens {formatDateTime(nextScheduledScenario.publishAt)}
@@ -706,6 +714,7 @@ const Dashboard: React.FC = () => {
             isLoadingDashboard={isLoadingDashboard}
             challenges={challenges}
           />
+          <ClassroomCompletionSummary state={completion} />
           <div
             className="teacher-stat-card-grid"
             aria-label="Classroom statistics"
@@ -735,13 +744,13 @@ const Dashboard: React.FC = () => {
               iconColor="text-brand-orange"
             />
             <MetricCard
-              label="Completed Challenges"
+              label="Closed Challenges"
               value={challengeStats.completed}
               icon="pi-check-circle"
               iconColor="text-green-500"
             />
             <MetricCard
-              label="Class Completion Rate"
+              label="Current Challenge Completion"
               value={
                 challengeStats.completionRate === null
                   ? "—"
@@ -809,6 +818,7 @@ const Dashboard: React.FC = () => {
               classroomId={classroomId}
               onStudentClick={handleStudentClick}
               onDelete={openRemoveStudentDialog}
+              completion={completion.report?.students}
               showClassroomColumn={false}
             />
           </div>
@@ -817,6 +827,7 @@ const Dashboard: React.FC = () => {
           <div className="card">
             <div className="flex items-center justify-between mb-4">
               <h2 className="heading-lg">Challenges</h2>
+              <DueSort value={dueOrder} onChange={setDueOrder} />
               <a
                 href={`/challenges`}
                 className="btn-outline"
@@ -826,7 +837,7 @@ const Dashboard: React.FC = () => {
               </a>
             </div>
             <DataTable
-              value={challenges}
+              value={[...challenges].sort(byDue(dueOrder))}
               onRowClick={(e) => handleScenarioClick(e.data as Challenge)}
               selectionMode="single"
               dataKey="_id"
@@ -840,11 +851,12 @@ const Dashboard: React.FC = () => {
                 field="title"
                 header="Title"
                 body={(rowData: Challenge) =>
-                  rowData.title || "Untitled Challenge"
+                  <><DueDate challenge={rowData} zone={activeClassroom.automationSettings?.timezone} detailed />{rowData.title || "Untitled Challenge"}</>
                 }
                 sortable
                 sortField="title"
               />
+              <Column header="Student completion" body={(row: Challenge) => <ProgressCounts counts={completion.report?.challenges.find(c=>c.id===(row._id || row.id))} />} />
               <Column
                 field="description"
                 header="Description"
@@ -870,15 +882,6 @@ const Dashboard: React.FC = () => {
                 body={(rowData: Challenge) => formatDateTime(rowData.publishAt)}
                 sortable
                 sortField="publishAt"
-              />
-              <Column
-                field="submissionDeadlineAt"
-                header="Due"
-                body={(rowData: Challenge) =>
-                  formatDateTime(rowData.submissionDeadlineAt)
-                }
-                sortable
-                sortField="submissionDeadlineAt"
               />
               <Column
                 field="automationStatus"

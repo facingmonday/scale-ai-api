@@ -1,3 +1,4 @@
+import { CompletionBadge } from "@/components/CompletionBadge";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Tooltip } from "primereact/tooltip";
@@ -287,7 +288,7 @@ const SubmissionPage: React.FC = () => {
   }, [decision]);
 
   const hasAutomaticAnswers =
-    !!decision?.generation?.method && decision.generation.method !== "MANUAL";
+    !decision?.completedByStudent;
 
   if (error) {
     return (
@@ -340,14 +341,16 @@ const SubmissionPage: React.FC = () => {
                 )}
               </div>
               <div className="flex items-center gap-2">
+                <CompletionBadge data={decision} />
+                {decision.studentSubmittedAt && (
+                  <span className="text-sm text-text-muted">{new Date(decision.studentSubmittedAt).toLocaleString()}</span>
+                )}
                 {decision.submittedAt && (
                   <>
                     <Tooltip
                       target=".decision-badge"
                       position="bottom"
-                      content={new Date(
-                        decision.submittedAt
-                      ).toLocaleString()}
+                      content={`Decision created ${new Date(decision.submittedAt).toLocaleString()}`}
                     />
                     <span
                       className={`decision-badge badge ${getDecisionGenerationMethodBadgeClass(decision.generation?.method)}`}

@@ -1,3 +1,4 @@
+import { classroomTimezone } from "../../utils/challengeCalendar";
 import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import type {
@@ -18,6 +19,7 @@ import { aggregateStudentMetrics } from "../../utils/aggregateStudentMetrics";
 
 interface StudentDashboardInsightsProps {
   dashboard: StudentDashboardResponse;
+  timezone?: string;
   currentChallengeDeadline?: Date | null;
 }
 
@@ -59,6 +61,7 @@ const ComparisonCard: React.FC<{
 const StudentDashboardInsights: React.FC<StudentDashboardInsightsProps> = ({
   dashboard,
   currentChallengeDeadline,
+  timezone,
 }) => {
   const navigate = useNavigate();
   const profile = dashboard.profile;
@@ -107,13 +110,12 @@ const StudentDashboardInsights: React.FC<StudentDashboardInsightsProps> = ({
       ? profile.profileType.label || profile.profileType.key
       : formatProfileType(profile?.profileType);
   const statusLabel = dashboard.activeScenario
-    ? "Challenge in progress"
-    : dashboard.completedChallengeCount === 0
-      ? "Ready for your first challenge"
-      : "All caught up";
+    ? dashboard.submissionStatus?.completedByStudent ? "Challenge completed" : "Current challenge"
+    : "No active challenge";
   const formattedDeadline =
     currentChallengeDeadline && !Number.isNaN(currentChallengeDeadline.getTime())
       ? new Intl.DateTimeFormat(undefined, {
+          timeZone: classroomTimezone(timezone),
           weekday: "short",
           month: "short",
           day: "numeric",
@@ -175,7 +177,7 @@ const StudentDashboardInsights: React.FC<StudentDashboardInsightsProps> = ({
                     </span>
                   )}
                   <span className="rounded-full bg-ui-surface px-3 py-1 ring-1 ring-ui-border">
-                    {dashboard.completedChallengeCount} completed {dashboard.completedChallengeCount === 1 ? "week" : "weeks"}
+                    {dashboard.completedChallengeCount} completed {dashboard.completedChallengeCount === 1 ? "challenge" : "challenges"}
                   </span>
                 </div>
               )}

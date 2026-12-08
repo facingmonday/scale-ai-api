@@ -6,12 +6,10 @@ import BasicLayout from "../../../components/Layouts/BasicLayout";
 import membersService from "../../../services/members";
 import enrollmentService from "../../../services/enrollment";
 import decisionService from "../../../services/decision";
-import SubmissionList from "../../../components/DecisionList";
-import StudentStoreView from "../../../components/StudentProfileView";
+import StudentChallengeOverview from "../../../components/StudentChallengeOverview";
 import { useAuth } from "../../../context/AuthContext";
 import type { MemberWithVirtuals } from "../../../types/member";
 import LoadingOverlay from "../../../components/LoadingOverlay";
-import StudentActivity from "../../../components/StudentActivity";
 
 const Student: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -114,11 +112,11 @@ const Student: React.FC = () => {
   }, [id, fetchStudent]);
 
   const handleRemoveFromClass = async () => {
-    if (!id || !activeClassroom?._id) return;
+    if (!id || !activeClassroomId) return;
 
     setIsProcessing(true);
     try {
-      await enrollmentService.removeStudent(activeClassroom._id, id);
+      await enrollmentService.removeStudent(activeClassroomId, id);
       setShowRemoveDialog(false);
       navigate("/students");
     } catch (err) {
@@ -130,11 +128,11 @@ const Student: React.FC = () => {
   };
 
   const handleResetSubmissions = async () => {
-    if (!id || !activeClassroom?._id) return;
+    if (!id || !activeClassroomId) return;
 
     setIsProcessing(true);
     try {
-      await decisionService.deleteStudentSubmissions(id, activeClassroom._id);
+      await decisionService.deleteStudentSubmissions(id, activeClassroomId);
       setShowResetDialog(false);
       // Refresh the page to show updated decisions
       window.location.reload();
@@ -403,32 +401,8 @@ const Student: React.FC = () => {
                 )}
             </div>
 
-            {activeClassroom?._id && id && (
-              <>
-                {/* Profile Section */}
-                <div className="mb-6">
-                  <h2 className="heading-lg mb-4">Profile</h2>
-                  <StudentStoreView
-                    key={`${activeClassroom._id}-${id}-${profileRefreshKey}`}
-                    studentId={id}
-                    classroomId={activeClassroom._id}
-                  />
-                </div>
-
-                {/* Decisions Section */}
-                <div className="mb-6">
-                  <SubmissionList
-                    studentId={id}
-                    classroomId={activeClassroom._id}
-                  />
-                </div>
-              </>
-            )}
-
             {activeClassroomId && id && (
-              <div className="mb-6">
-                <StudentActivity key={`${activeClassroomId}-${id}`} classroomId={activeClassroomId} studentId={id} />
-              </div>
+              <StudentChallengeOverview classroomId={activeClassroomId} studentId={id} profileRefreshKey={profileRefreshKey} />
             )}
 
             {/* Danger Zone */}
@@ -440,7 +414,7 @@ const Student: React.FC = () => {
               </p>
 
               <div className="flex flex-col gap-4">
-                {activeClassroom?._id && (
+                {activeClassroomId && (
                   <div className="flex items-center justify-between p-4 border border-red-500/20 rounded-lg">
                     <div>
                       <h3 className="font-semibold mb-1">Remove from Class</h3>
@@ -460,7 +434,7 @@ const Student: React.FC = () => {
                   </div>
                 )}
 
-                {activeClassroom?._id && (
+                {activeClassroomId && (
                   <div className="flex items-center justify-between p-4 border border-red-500/20 rounded-lg">
                     <div>
                       <h3 className="font-semibold mb-1">

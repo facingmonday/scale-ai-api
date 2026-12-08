@@ -296,6 +296,19 @@ const scenarioSchema = new mongoose.Schema({
     default: undefined,
     select: false,
   },
+  // Lifecycle history commits atomically with the challenge state. No historical backfill.
+  activityHistory: { type: [{ key: String, action: String, at: Date, actor: String, source: String }], default: [], select: false },
+  participationRun: {
+    type: new mongoose.Schema({
+      id: String, policy: String, eligibleStudentIds: [mongoose.Schema.Types.ObjectId],
+      startedAt: Date, appliedAt: Date, reconciledAt: Date, actor: String, punishment: String,
+    }, { _id: false }), default: undefined, select: false,
+  },
+  // Archive prior run evidence on reopening; it must survive policy/roster changes.
+  participationHistory: { type: [new mongoose.Schema({
+    id: String, policy: String, eligibleStudentIds: [mongoose.Schema.Types.ObjectId],
+    startedAt: Date, appliedAt: Date, reconciledAt: Date, actor: String, punishment: String,
+  }, { _id: false })], default: [], select: false },
   missingSubmissionPolicy: {
     type: String,
     enum: ["FORWARD_PREVIOUS", "USE_DEFAULTS", "SKIP"],
@@ -332,6 +345,9 @@ scenarioSchema.index({ isPublished: 1, isClosed: 1, publishAt: 1 });
 scenarioSchema.index({ publishMode: 1, isPublished: 1, publishAt: 1 });
 scenarioSchema.index({ isPublished: 1, isClosed: 1, submissionDeadlineAt: 1 });
 scenarioSchema.index({ automationMode: 1, automationStatus: 1 });
+scenarioSchema.index({ isClosed: 1, "participationRun.reconciledAt": 1 }, {
+  partialFilterExpression: { "participationRun.id": { $exists: true } },
+});
 
 function serializeChallenge(doc, ret) {
   ret.publishMode = doc.constructor.getPublishMode(doc);
@@ -950,6 +966,21 @@ scenarioSchema.pre("validate", function (next) {
   next();
 });
 
+scenarioSchema.pre("save", async function () {
+  if (!this.isNew && !["isPublished", "isClosed", "isLockedForStudents"].some((field) => this.isModified(field))) return;
+  const previous = this.isNew ? null : await this.constructor.findOne({ _id: this._id, organization: this.organization })
+    .select("isPublished isClosed isLockedForStudents publishAt activityHistory participationRun participationHistory").session(this.$session()).lean();
+  const events = require("../studentActivity/tracking").lifecycleEvents(previous, this);
+  if (events.length) this.activityHistory = [...(previous?.activityHistory || []), ...events];
+  if (this.isClosed && !previous?.isClosed && previous?.participationRun && !previous.participationRun.appliedAt) {
+    this.participationRun = { ...previous.participationRun, appliedAt: new Date() };
+  }
+  if (events.some((event) => event.action === "reopened" || event.action === "unpublished")) {
+    if (previous?.participationRun) this.participationHistory = [...(previous.participationHistory || []), previous.participationRun];
+    this.participationRun = undefined;
+  }
+});
+
 // Track creation state for post-save hooks
 scenarioSchema.pre("save", function (next) {
   this._wasNew = this.isNew;
@@ -1288,7 +1319,7 @@ scenarioSchema.statics.getTotalEnrolled = async function (classroomId) {
  */
 scenarioSchema.statics.getSubmittedCount = async function (challengeId) {
   const Decision = require("../decision/decision.model");
-  return await Decision.countDocuments({ challengeId });
+  return await Decision.countDocuments({ challengeId, studentSubmittedAt: { $type: "date" } });
 };
 
 /**
@@ -1302,10 +1333,8 @@ scenarioSchema.statics.getMissingCount = async function (
   challengeId,
 ) {
   const Decision = require("../decision/decision.model");
-  const missingUserIds = await Decision.getMissingSubmissions(
-    classroomId,
-    challengeId,
-  );
+  const challenge = await this.findOne({ _id: challengeId, classroomId });
+  const { missingUserIds } = await require("../decision/completion").participation(challenge);
   return missingUserIds.length;
 };
 
@@ -1323,10 +1352,8 @@ scenarioSchema.statics.getMissingSubmissions = async function (
   const Member = require("../members/member.model");
   const Profile = require("../profile/profile.model");
 
-  const missingUserIds = await Decision.getMissingSubmissions(
-    classroomId,
-    challengeId,
-  );
+  const challenge = await this.findOne({ _id: challengeId, classroomId });
+  const { missingUserIds } = await require("../decision/completion").participation(challenge);
 
   // Get user details for missing decisions
   const missingUsers = await Member.find({
@@ -1413,13 +1440,10 @@ scenarioSchema.statics.getStatsForScenario = async function (challengeId) {
     .sort({ sortOrder: 1, label: 1 })
     .lean();
 
-  const [storeTypeStats, totalEnrolled, submittedCount, missingCount] =
-    await Promise.all([
-      this.getStoreTypeStats(submissionsWithStores, metricDefinitions),
-      this.getTotalEnrolled(challenge.classroomId),
-      this.getSubmittedCount(challengeId),
-      this.getMissingCount(challenge.classroomId, challengeId),
-    ]);
+  const [storeTypeStats, { totalEnrolled, submittedCount, missingCount }] = await Promise.all([
+    this.getStoreTypeStats(submissionsWithStores, metricDefinitions),
+    require("../decision/completion").participation(challenge, decisions),
+  ]);
 
   return {
     metricDefinitions,
@@ -1452,6 +1476,7 @@ scenarioSchema.statics.deleteScenario = async function (challengeId) {
   }
 
   // Delete in order to avoid foreign key issues:
+  await require("../studentActivity/tracking").deleteTracking({ organization: challenge.organization, challengeId });
   // 1. Delete challenge outcome
   await Outcome.deleteOne({ challengeId });
 
@@ -1524,13 +1549,13 @@ scenarioSchema.statics.processScenarioExport = async function (
   const { Parser } = require("json2csv");
 
   // Get challenge
-  const challenge = await this.findById(challengeId);
+  const challenge = await this.findOne({ _id: challengeId, organization: organizationId });
   if (!challenge) {
     throw new Error("Challenge not found");
   }
 
   // Get all decisions with populated user (don't use lean yet so we can populate variables)
-  const submissionDocs = await Decision.find({ challengeId }).populate({
+  const submissionDocs = await Decision.find({ challengeId, organization: organizationId }).populate({
     path: "userId",
     select: "_id clerkUserId firstName lastName maskedEmail",
   });
@@ -1538,7 +1563,7 @@ scenarioSchema.statics.processScenarioExport = async function (
   // Batch populate variables for all decisions
   await Decision.populateVariablesForMany(submissionDocs);
 
-  const ledgerEntries = await LedgerEntry.find({ challengeId }).lean();
+  const ledgerEntries = await LedgerEntry.find({ challengeId, organization: organizationId }).lean();
 
   const ledgerMap = new Map();
   ledgerEntries.forEach((ledger) => {
@@ -1549,16 +1574,21 @@ scenarioSchema.statics.processScenarioExport = async function (
 
   const MetricDefinition = require("../metricDefinition/metricDefinition.model");
   const metricDefs = await MetricDefinition.find({
-    classroomId,
+    classroomId, organization: organizationId,
     isActive: true,
   })
     .sort({ sortOrder: 1, label: 1 })
     .lean();
-  const userIdsForStores = submissionDocs
-    .map((s) => s?.userId?._id || s?.userId)
-    .filter(Boolean);
+  const { roster, csvCompletion } = require("../decision/completion");
+  const { dueAt, classroomZone, dueDayFormatter } = require("../../lib/challengeDue");
+  const classroom = await Classroom.findOne({ _id: classroomId, organization: organizationId })
+    .select("name automationSettings.timezone")
+    .lean();
+  const dueDate = dueDayFormatter(classroomZone(classroom))(dueAt(challenge));
+  const participants = await roster(challenge, submissionDocs, true);
+  const userIdsForStores = participants.map(({ student }) => student.userId._id);
   const profiles = userIdsForStores.length
-    ? await Profile.find({ classroomId, userId: { $in: userIdsForStores } })
+    ? await Profile.find({ classroomId, organization: organizationId, userId: { $in: userIdsForStores } })
         .select("userId studentId shopName imageUrl")
         .lean()
     : [];
@@ -1567,24 +1597,29 @@ scenarioSchema.statics.processScenarioExport = async function (
   );
 
   // Flatten data for CSV
-  const csvData = submissionDocs.map((decision) => {
-    const submissionObj = decision.toObject();
-    const userId =
-      submissionObj.userId?._id?.toString() || submissionObj.userId?.toString();
+  const csvData = participants.map((participant) => {
+    const { student, decision } = participant;
+    const submissionObj = decision?.toObject() || { userId: student.userId };
+    const userId = String(student.userId._id);
+    const [status, completed, submitted] = csvCompletion(participant);
     const ledger = userId ? ledgerMap.get(userId) : null;
     const profile = userId ? storeByUserId.get(userId) : null;
     const variables = submissionObj.variables || {};
 
     const row = {
-      decisionId: submissionObj._id.toString(),
+      "Due Date": dueDate,
+      "Completion Status": status,
+      "Completed by Student": completed,
+      "Student Submitted At": submitted,
+      decisionId: submissionObj._id?.toString() || "",
       submissionSubmittedAt: submissionObj.submittedAt
         ? new Date(submissionObj.submittedAt).toISOString()
         : "",
-      submissionProcessingStatus: submissionObj.processingStatus || "pending",
+      submissionProcessingStatus: submissionObj.processingStatus || "",
       submissionGenerationMethod:
         submissionObj.generation?.method ||
         submissionObj.generationMethod ||
-        "MANUAL",
+        "No decision",
 
       userId: userId || "",
       studentFirstName: submissionObj.userId?.firstName || "",
@@ -1592,7 +1627,7 @@ scenarioSchema.statics.processScenarioExport = async function (
       studentEmail: submissionObj.userId?.maskedEmail || "",
       studentClerkUserId: submissionObj.userId?.clerkUserId || "",
 
-      studentId: profile?.studentId || "",
+      studentId: profile?.studentId || student.studentId || "",
       storeShopName: profile?.shopName || "",
       storeStudentId: profile?.studentId || "",
 
@@ -1639,7 +1674,7 @@ scenarioSchema.statics.processScenarioExport = async function (
   });
 
   if (csvData.length === 0)
-    throw new Error("No decisions found for this challenge");
+    throw new Error("No enrolled students found for this challenge");
 
   const parser = new Parser();
   const csv = parser.parse(csvData);
@@ -1654,9 +1689,6 @@ scenarioSchema.statics.processScenarioExport = async function (
       .join("-")
       .toLowerCase();
 
-  const classroom = await Classroom.findById(challenge.classroomId)
-    .select("name")
-    .lean();
   const classroomSlug = toSlug(classroom?.name || "", 3);
   const titleSlug = toSlug(challenge.title, 4);
   const slug =
@@ -1770,6 +1802,7 @@ scenarioSchema.statics.closeDueSubmissions = async function (now) {
       challenge.isLockedForStudents = true;
       challenge.automationStatus = "submissionsClosed";
       challenge.automationLastCheckedAt = now;
+      challenge.updatedBy = AUTOMATION_SYSTEM_USER;
       await challenge.save();
       results.push({
         challengeId: challenge._id,
@@ -1844,6 +1877,7 @@ scenarioSchema.statics.processDueOutcomes = async function (now) {
       challenge.automationStatus = "queuedForProcessing";
       challenge.automationError = null;
       challenge.automationLastCheckedAt = now;
+      challenge.updatedBy = AUTOMATION_SYSTEM_USER;
       await challenge.save();
 
       const queuedJob = await enqueueOutcomeProcessing({

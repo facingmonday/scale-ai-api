@@ -1,24 +1,49 @@
+import {
+  DueDate,
+  DueSort,
+  byDue,
+  type DueOrder,
+} from "../../../components/DueDate";
+import { StudentCompletion } from "@/components/CompletionBadge";
 import React, { useEffect, useState, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import BasicLayout from "../../../components/Layouts/BasicLayout";
 import { useAuth } from "../../../context/AuthContext";
 import challengeService from "../../../services/challenge";
 import type { Challenge } from "../../../types/challenge";
-import type { Decision } from "../../../types/decision";
 import type { LedgerEntry } from "../../../types/ledger";
 import {
-  getDecisionGenerationMethodLabel,
-  getDecisionGenerationMethodBadgeClass,
-} from "@/constants";
-import { Accordion, AccordionTab } from "primereact/accordion";
+  CompletionTabs,
+  matchesGroup,
+  type Group,
+} from "../../../components/CompletionTabs";
 import LoadingOverlay from "../../../components/LoadingOverlay";
 import MetricsKpiRow from "../../../components/Metrics/MetricsKpiRow";
 
 const Challenges: React.FC = () => {
+  const { activeClassroom } = useAuth();
+  return <ClassChallenges key={activeClassroom?._id} />;
+};
+
+const ClassChallenges: React.FC = () => {
   const { activeClassroom, userRole } = useAuth();
   const navigate = useNavigate();
   const [challenges, setScenarios] = useState<Challenge[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [params, setParams] = useSearchParams();
+  const selected = params.get("status");
+  const group: Group =
+    selected === "missed" ||
+    selected === "outstanding" ||
+    selected === "completed"
+      ? selected
+      : "all";
+  const setGroup = (value: Group) =>
+    setParams(value === "all" ? {} : { status: value }, { replace: true });
+  const [order, setOrder] = useState<DueOrder>("asc");
+  const visible = challenges
+    .filter((c) => matchesGroup(c.completionStatus, group))
+    .sort(byDue(order));
   const [error, setError] = useState<string | null>(null);
 
   const fetchScenarios = useCallback(async () => {
@@ -29,9 +54,13 @@ const Challenges: React.FC = () => {
     try {
       const response = await challengeService.getAll(
         activeClassroom._id,
-        userRole === "org:admin" ? "admin" : "student"
+        userRole === "org:admin" ? "admin" : "student",
       );
-      setScenarios(response.data || response || []);
+      setScenarios(
+        (response.data || response || []).filter(
+          (c: Challenge) => c.week !== 0,
+        ),
+      );
     } catch (err) {
       console.error("Failed to fetch challenges:", err);
       setError("Failed to load challenges");
@@ -45,10 +74,6 @@ const Challenges: React.FC = () => {
       void fetchScenarios();
     }
   }, [activeClassroom?._id, fetchScenarios]);
-
-  const formatDate = (date: string | Date) => {
-    return new Date(date).toLocaleDateString();
-  };
 
   const getScenarioId = (challenge: Challenge) => {
     return challenge._id || (challenge as Challenge & { id?: string }).id || "";
@@ -68,10 +93,7 @@ const Challenges: React.FC = () => {
         <h4 className="text-lg text-text-primary font-semibold mb-2">
           Results
         </h4>
-        <MetricsKpiRow
-          entry={ledgerEntry}
-          definitions={metricDefinitions}
-        />
+        <MetricsKpiRow entry={ledgerEntry} definitions={metricDefinitions} />
         {ledgerEntry.summary && (
           <div className="mt-3">
             <div className="text-text-muted text-md mb-1">Summary</div>
@@ -107,7 +129,26 @@ const Challenges: React.FC = () => {
       <LoadingOverlay loading={isLoading} />
       <div className="page">
         <div className="container">
-          <h1 className="heading-xl mb-6">Student Challenges</h1>
+          <div className="mb-6">
+            <p className="text-sm text-text-muted">{activeClassroom?.name}</p>
+            <h1 className="heading-xl mb-3">My challenges</h1>
+            {challenges.length > 0 && (
+              <>
+                <p className="mb-4 text-sm text-text-secondary">
+                  Only challenges you submitted count as completed. You can
+                  receive simulation results even if you missed a challenge.
+                </p>
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <CompletionTabs
+                    group={group}
+                    onChange={setGroup}
+                    statuses={challenges.map((c) => c.completionStatus)}
+                  />
+                  <DueSort value={order} onChange={setOrder} />
+                </div>
+              </>
+            )}
+          </div>
 
           {challenges.length === 0 ? (
             <div className="card text-center py-12">
@@ -132,108 +173,65 @@ const Challenges: React.FC = () => {
             </div>
           ) : (
             <div className="flex flex-col gap-4">
-              {challenges.map((challenge) => {
+              {!visible.length && (
+                <p role="status" className="card">
+                  {group === "missed"
+                    ? "You haven’t missed any challenges."
+                    : "No challenges match this filter."}
+                </p>
+              )}
+              {visible.map((challenge) => {
                 const challengeId = getScenarioId(challenge);
-                const hasSubmission = !!challenge.decision;
-                const decision = challenge.decision as
-                  | Decision
-                  | undefined;
                 const ledgerEntry = challenge.ledgerEntry as
                   | LedgerEntry
                   | undefined;
 
                 return (
-                  <Accordion
+                  <article
                     key={challengeId}
-                    className="card hover:bg-ui-muted transition-colors"
-                    activeIndex={0}
+                    className={`card ${challenge.completionStatus === "NOT_COMPLETED" ? "border-l-4 border-l-red-500" : ""}`}
                   >
-                    <AccordionTab
-                      header={
-                        <div
-                          className="ml-4"
-                          onClick={(e) => {
-                            // Check if click is on the accordion toggle arrow
-                            // PrimeReact uses the class "p-accordion-toggle-icon" for the arrow SVG
-                            const target = e.target as HTMLElement;
-                            const isArrowClick =
-                              target.closest(".p-accordion-toggle-icon") !==
-                              null;
-
-                            // If not clicking the arrow, prevent toggle and navigate instead
-                            if (!isArrowClick) {
-                              e.stopPropagation();
-                              handleScenarioClick(challenge);
-                            }
-                          }}
-                        >
-                          <div className="flex items-center mb-2 justify-between">
-                            <h3 className="text-lg font-semibold">
-                              {challenge.title ||
-                                (challenge as Challenge & { name?: string }).name}
-                            </h3>
-                            <div className="inline-block">
-                              <span
-                                className="badge badge-info py-1 px-3 text-sm cursor-pointer"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleScenarioClick(challenge);
-                                }}
-                              >
-                                View
-                              </span>
-                            </div>
-                          </div>
-                          {challenge.description && (
-                            <p className="text-text-muted text-sm mb-3">
-                              {challenge.description}
-                            </p>
-                          )}
-
-                          {!hasSubmission && (
-                            <div className="flex items-center gap-2 text-sm">
-                              <span className="badge badge-warning">
-                                Not submitted
-                              </span>
-                            </div>
-                          )}
-
-                          {hasSubmission && decision && (
-                            <div className="flex items-center gap-2 text-sm mb-2">
-                              <span
-                                className={`badge ${getDecisionGenerationMethodBadgeClass(decision.generation?.method)}`}
-                              >
-                                {getDecisionGenerationMethodLabel(
-                                  decision.generation?.method
-                                )}
-                              </span>
-                              {decision.submittedAt && (
-                                <span className="text-text-muted">
-                                  on {formatDate(decision.submittedAt)}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      }
-                    >
-                      <div
-                        className="flex-1 min-w-0 ml-4 cursor-pointer"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleScenarioClick(challenge);
-                        }}
-                      >
-                        {ledgerEntry ? (
-                          renderLedgerSummary(ledgerEntry)
-                        ) : (
-                          <div className="text-text-muted text-sm mt-2 border-t border-ui-border pt-2">
-                            No results available
-                          </div>
-                        )}
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <DueDate
+                          challenge={challenge}
+                          zone={activeClassroom?.automationSettings?.timezone}
+                          detailed
+                        />
+                        <h2 className="heading-md">
+                          {challenge.title || "Untitled challenge"}
+                        </h2>
+                        <StudentCompletion
+                          data={challenge}
+                          method={challenge.decision?.generation?.method}
+                        />
                       </div>
-                    </AccordionTab>
-                  </Accordion>
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        onClick={() => handleScenarioClick(challenge)}
+                      >
+                        {matchesGroup(challenge.completionStatus, "outstanding")
+                          ? "Complete challenge"
+                          : challenge.completedByStudent
+                            ? "Review submission"
+                            : "View challenge"}
+                      </button>
+                    </div>
+                    {challenge.description && (
+                      <p className="line-clamp-2 text-sm text-text-muted">
+                        {challenge.description}
+                      </p>
+                    )}
+                    {ledgerEntry && (
+                      <details className="mt-3">
+                        <summary className="cursor-pointer text-sm font-medium text-brand-blue">
+                          Simulation results
+                        </summary>
+                        {renderLedgerSummary(ledgerEntry)}
+                      </details>
+                    )}
+                  </article>
                 );
               })}
             </div>

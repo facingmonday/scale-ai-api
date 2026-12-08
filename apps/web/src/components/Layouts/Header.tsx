@@ -137,6 +137,18 @@ export default function Header() {
                           Students
                         </button>
                       )}
+                      {routes.some((route) => route.key === "completion") && userRole === "org:admin" && (
+                        <button
+                          type="button"
+                          className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-ui-muted"
+                          onClick={() => {
+                            navigate("/completion");
+                            setOpenMobileMenu(false);
+                          }}
+                        >
+                          Challenge completion
+                        </button>
+                      )}
                       {routes.some((route) => route.key === "gradebook") && userRole === "org:admin" && (
                         <button
                           type="button"
@@ -351,6 +363,18 @@ export default function Header() {
                           }}
                         >
                           Students
+                        </button>
+                      )}
+                      {routes.some((route) => route.key === "completion") && userRole === "org:admin" && (
+                        <button
+                          type="button"
+                          className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-ui-muted"
+                          onClick={() => {
+                            navigate("/completion");
+                            setOpenUserMenu(false);
+                          }}
+                        >
+                          Challenge completion
                         </button>
                       )}
                       {routes.some((route) => route.key === "gradebook") && userRole === "org:admin" && (
