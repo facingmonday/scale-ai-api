@@ -8,12 +8,15 @@ import { useGlobalContext } from "@/context/GlobalContext";
 type Props = {
   classroomId: string;
   disabled?: boolean;
+  initialCapital?: number;
 };
 
 const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
   classroomId,
   disabled = false,
+  initialCapital = 50000,
 }) => {
+  const [capital, setCapital] = useState(String(initialCapital));
   const globalContext = useGlobalContext();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -24,10 +27,12 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [mode, setMode] = useState<"overwrite" | "create">("overwrite");
+  const [mode, setMode] = useState<"overwrite" | "create" | "capital">(
+    "capital",
+  );
 
   const [overwriteTemplateKey, setOverwriteTemplateKey] = useState<string>(
-    "default_supply_chain_101"
+    "default_supply_chain_101",
   );
 
   const [newTemplateLabel, setNewTemplateLabel] = useState("");
@@ -54,7 +59,8 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
       }
     };
 
-    setMode("overwrite");
+    setCapital(String(initialCapital));
+    setMode("capital");
     setOverwriteTemplateKey("default_supply_chain_101");
     setNewTemplateLabel("");
     setNewTemplateDescription("");
@@ -64,16 +70,44 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
     return () => {
       mounted = false;
     };
-  }, [isOpen]);
+  }, [isOpen, initialCapital]);
+
+  const selectedTemplate = templates.find(
+    (t) => t.key === overwriteTemplateKey,
+  );
+  useEffect(() => {
+    setCapital(
+      String(
+        mode === "capital"
+          ? (selectedTemplate?.payload?.startingCapital ?? initialCapital)
+          : initialCapital,
+      ),
+    );
+  }, [mode, selectedTemplate, initialCapital]);
 
   const handleSave = async () => {
     if (isSaving) return;
+    if (
+      !capital.trim() ||
+      !Number.isFinite(Number(capital)) ||
+      Number(capital) < 0
+    ) {
+      setError("Enter a nonnegative starting capital amount.");
+      return;
+    }
     setIsSaving(true);
     setError(null);
     try {
-      if (mode === "overwrite") {
+      if (mode === "capital") {
+        if (!selectedTemplate) throw new Error("Choose a template");
+        await classroomTemplatesService.updateCapital(
+          selectedTemplate._id,
+          Number(capital),
+        );
+      } else if (mode === "overwrite") {
         await classroomTemplatesService.overwriteFromClassroom({
           classroomId,
+          startingCapital: Number(capital),
           key: overwriteTemplateKey || undefined,
           includeInactive,
         });
@@ -82,14 +116,15 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
         await classroomTemplatesService.createFromClassroom(
           { classroomId, includeInactive },
           {
+            startingCapital: Number(capital),
             label: label || undefined,
             description: newTemplateDescription.trim() || undefined,
             isActive: true,
-          }
+          },
         );
       }
 
-      globalContext?.showToast?.("Template saved from classroom", "success");
+      globalContext?.showToast?.("Template saved", "success");
       setIsOpen(false);
     } catch (e) {
       console.error("Failed to save classroom to template:", e);
@@ -101,7 +136,7 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
       setError(errorMessage || "Failed to save template. Please try again.");
       globalContext?.showToast?.(
         errorMessage || "Failed to save template",
-        "error"
+        "error",
       );
     } finally {
       setIsSaving(false);
@@ -114,12 +149,12 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
         <div>
           <h3 className="font-semibold mb-1">Save classroom as template</h3>
           <p className="text-text-muted text-sm">
-            Snapshot this classroom's profile types, variable definitions, and metric definitions into
-            a classroom template.
+            Snapshot this classroom's shared economics, variable definitions,
+            and metric definitions into a classroom template.
           </p>
         </div>
         <Button
-          label="Save to Template"
+          label="Manage templates"
           icon="pi pi-save"
           onClick={() => setIsOpen(true)}
           severity="secondary"
@@ -130,7 +165,7 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
       </div>
 
       <Dialog
-        header="Save classroom to template"
+        header="Manage classroom templates"
         visible={isOpen}
         onHide={() => !isSaving && setIsOpen(false)}
         modal
@@ -154,13 +189,21 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
               disabled={isSaving}
             />
             <Button
-              label={mode === "overwrite" ? "Overwrite Template" : "Create & Save"}
+              label={
+                mode === "capital"
+                  ? "Save capital"
+                  : mode === "overwrite"
+                    ? "Overwrite Template"
+                    : "Create & Save"
+              }
               icon="pi pi-check"
               onClick={handleSave}
               severity="danger"
               loading={isSaving}
               disabled={
-                isLoadingTemplates || (mode === "create" && !newTemplateLabel.trim())
+                isLoadingTemplates ||
+                (mode === "capital" && !selectedTemplate) ||
+                (mode === "create" && !newTemplateLabel.trim())
               }
             />
           </div>
@@ -169,11 +212,21 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
         <div className="flex flex-col gap-4">
           {error ? <p className="text-danger font-medium">{error}</p> : null}
           <p className="text-text-muted">
-            Choose whether to overwrite an existing template or create a new one
-            from this classroom.
+            Change the opening amount alone or save this classroom’s rules as a
+            template.
           </p>
 
           <div className="flex flex-col gap-2">
+            <label className="flex items-center gap-2">
+              <input
+                type="radio"
+                name="save-template-mode"
+                checked={mode === "capital"}
+                onChange={() => setMode("capital")}
+                disabled={isSaving}
+              />
+              Change starting capital only
+            </label>
             <label className="flex items-center gap-2">
               <input
                 type="radio"
@@ -182,7 +235,9 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
                 onChange={() => setMode("overwrite")}
                 disabled={isSaving}
               />
-              <span className="text-text-muted">Overwrite existing template</span>
+              <span className="text-text-muted">
+                Overwrite existing template
+              </span>
             </label>
             <label className="flex items-center gap-2">
               <input
@@ -197,10 +252,10 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
           </div>
 
           <div>
-            {mode === "overwrite" ? (
+            {mode !== "create" ? (
               <>
                 <label className="label" htmlFor="save-template-template-key">
-                  Template key to overwrite (optional)
+                  Template
                 </label>
                 <select
                   id="save-template-template-key"
@@ -209,9 +264,6 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
                   onChange={(e) => setOverwriteTemplateKey(e.target.value)}
                   disabled={isSaving || isLoadingTemplates}
                 >
-                  <option value="default_supply_chain_101">
-                    default_supply_chain_101 (default)
-                  </option>
                   {templates
                     .filter((t) => !!t.key)
                     .map((t) => (
@@ -221,8 +273,9 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
                     ))}
                 </select>
                 <p className="text-text-muted text-xs mt-1">
-                  Backend will create/copy the default template if it doesn't exist,
-                  then overwrite it.
+                  {mode === "capital"
+                    ? "All other template settings stay the same."
+                    : "This replaces the selected template’s settings with this classroom’s configuration."}
                 </p>
               </>
             ) : (
@@ -252,17 +305,34 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
             )}
           </div>
 
-          <label className="flex items-center gap-2">
+          <label className="block">
+            Starting capital per store ($)
             <input
-              type="checkbox"
-              checked={includeInactive}
-              onChange={(e) => setIncludeInactive(e.target.checked)}
-              disabled={isSaving}
+              className="input w-full"
+              type="number"
+              min="0"
+              step="0.01"
+              required
+              value={capital}
+              onChange={(e) => setCapital(e.target.value)}
             />
-            <span className="text-text-muted">
-              Include inactive profile types / variables
+            <span className="text-xs text-text-muted">
+              Applies to future classrooms using this template.
             </span>
           </label>
+          {mode !== "capital" && (
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={includeInactive}
+                onChange={(e) => setIncludeInactive(e.target.checked)}
+                disabled={isSaving}
+              />
+              <span className="text-text-muted">
+                Include inactive variables
+              </span>
+            </label>
+          )}
         </div>
       </Dialog>
     </>
@@ -270,5 +340,3 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
 };
 
 export default ClassroomSaveAsTemplateAction;
-
-

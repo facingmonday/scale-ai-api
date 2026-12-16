@@ -14,7 +14,6 @@ const Decision = require("../../decision/decision.model");
 const SimulationJob = require("../../job/job.model");
 const LedgerEntry = require("../../ledger/ledger.model");
 const MetricDefinition = require("../../metricDefinition/metricDefinition.model");
-const ProfileType = require("../../profileType/profileType.model");
 const LedgerCompletionEvent = require("../../job/ledgerCompletionEvent.model");
 const {
   NO_RESULTS_SUMMARY,
@@ -23,7 +22,6 @@ const {
 } = require("./challengeDebriefService");
 
 before(async () => {
-  ProfileType.schema.set("autoIndex", false);
   await setupTestDb();
   await LedgerCompletionEvent.syncIndexes();
 });

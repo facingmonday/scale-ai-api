@@ -14,7 +14,7 @@ test("profile model schema exists", () => {
   assert.ok(Profile.schema);
 });
 
-test("seedInitialLedgerEntry deducts startup cost from Week 0 cash", async (t) => {
+test("seedInitialLedgerEntry uses shared starting capital for Week 0 cash", async (t) => {
   await setupTestDb();
   t.after(async () => {
     await teardownTestDb();
@@ -57,7 +57,7 @@ test("seedInitialLedgerEntry deducts startup cost from Week 0 cash", async (t) =
     userId,
     organizationId,
     "test-admin",
-    { startingBalance: 50000, initialStartupCost: 45000 }
+    { startingCapital: 50000 }
   );
 
   const entry = await LedgerEntry.findOne({
@@ -66,6 +66,6 @@ test("seedInitialLedgerEntry deducts startup cost from Week 0 cash", async (t) =
     challengeId: null,
   });
 
-  assert.equal(entry.metrics.get("cashBefore"), 5000);
-  assert.equal(entry.metrics.get("cashAfter"), 5000);
+  assert.equal(entry.metrics.get("cashBefore"), 50000);
+  assert.equal(entry.metrics.get("cashAfter"), 50000);
 });

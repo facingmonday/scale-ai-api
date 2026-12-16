@@ -1,5 +1,7 @@
 # Student submission receipts
 
+**My Submissions** shows committed answer versions even if email is disabled. Each version has a submission reference. A linked notification adds a separate email receipt number and delivery status. See [Semester Setup](./semester-setup) for the instructor evidence view.
+
 Each successful student submission and update schedules a receipt after the HTTP
 response finishes (or the client disconnects). Receipt processing cannot change
 the submission response. Automated decisions and historical saves do not generate

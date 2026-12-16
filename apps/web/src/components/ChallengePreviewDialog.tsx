@@ -36,7 +36,9 @@ const ValueList: React.FC<{
             <div>
               <div className="font-medium">{item.label}</div>
               {item.description ? (
-                <div className="text-xs text-text-muted">{item.description}</div>
+                <div className="text-xs text-text-muted">
+                  {item.description}
+                </div>
               ) : null}
             </div>
             <div className="font-mono text-right break-all">
@@ -76,7 +78,6 @@ const PreviewCaseCard: React.FC<{
     setIsRetrying(true);
     try {
       await onRetry({
-        profileTypeId: previewCase.profileTypeId,
         case: previewCase.case,
       });
     } finally {
@@ -90,7 +91,9 @@ const PreviewCaseCard: React.FC<{
         <h4 className="font-semibold">{label}</h4>
         <span
           className={
-            previewCase.status === "completed" ? "badge-success" : "badge-warning"
+            previewCase.status === "completed"
+              ? "badge-success"
+              : "badge-warning"
           }
         >
           {previewCase.status === "completed" ? "Completed" : "Failed"}
@@ -100,7 +103,8 @@ const PreviewCaseCard: React.FC<{
       {previewCase.status === "failed" ? (
         <div className="rounded-md border border-red-500/20 bg-red-500/10 p-3">
           <p className="text-sm text-red-300">
-            {previewCase.error?.message || "This preview case could not be generated."}
+            {previewCase.error?.message ||
+              "This preview case could not be generated."}
           </p>
           {previewCase.error?.retryable ? (
             <button
@@ -156,10 +160,22 @@ const PreviewCaseCard: React.FC<{
             title="Synthetic starting position"
             values={previewCase.inputs.startingPosition}
           />
-          <ValueList title="Store-type profile" values={previewCase.inputs.profile} />
-          <ValueList title="Challenge inputs" values={previewCase.inputs.challenge} />
-          <ValueList title="Default decisions" values={previewCase.inputs.decisions} />
-          <ValueList title="Outcome inputs" values={previewCase.inputs.outcome} />
+          <ValueList
+            title="Shared operating assumptions"
+            values={previewCase.inputs.profile}
+          />
+          <ValueList
+            title="Challenge inputs"
+            values={previewCase.inputs.challenge}
+          />
+          <ValueList
+            title="Default decisions"
+            values={previewCase.inputs.decisions}
+          />
+          <ValueList
+            title="Outcome inputs"
+            values={previewCase.inputs.outcome}
+          />
           {previewCase.inputs.outcomeNotes ? (
             <div>
               <h5 className="text-sm font-semibold mb-1">Outcome notes</h5>
@@ -204,16 +220,20 @@ const ChallengePreviewDialog: React.FC<Props> = ({
         <div className="rounded-lg border border-brand-blue/20 bg-brand-blue/10 p-4">
           <p className="font-medium">Synthetic teaching preview</p>
           <p className="mt-1 text-sm text-text-secondary">
-            Each store type starts from its Week 0 defaults and uses the same
+            The preview starts from the shared Week 0 defaults and uses the same
             default decisions. These are fresh modeled outcomes—not predictions
-            for an individual student. No decisions, jobs, or ledger results are saved.
+            for an individual student. No decisions, jobs, or ledger results are
+            saved.
           </p>
         </div>
 
         {loading ? (
-          <div className="flex min-h-48 items-center justify-center gap-3" role="status">
+          <div
+            className="flex min-h-48 items-center justify-center gap-3"
+            role="status"
+          >
             <i className="pi pi-spin pi-spinner text-2xl text-brand-teal" />
-            <span>Running synthetic store-type simulations…</span>
+            <span>Running preview simulations…</span>
           </div>
         ) : null}
 
@@ -226,7 +246,10 @@ const ChallengePreviewDialog: React.FC<Props> = ({
                   <p className="text-sm font-medium">{item.title}</p>
                   <p className="text-sm text-text-secondary">{item.message}</p>
                   {item.action ? (
-                    <a className="mt-1 inline-block text-sm text-brand-teal" href={item.action.href}>
+                    <a
+                      className="mt-1 inline-block text-sm text-brand-teal"
+                      href={item.action.href}
+                    >
                       {item.action.label}
                     </a>
                   ) : null}
@@ -257,28 +280,16 @@ const ChallengePreviewDialog: React.FC<Props> = ({
               </p>
             ) : null}
             <div className="space-y-6">
-              {result.profileTypes.map((profileTypePreview) => (
-                <section key={profileTypePreview.profileType.id}>
-                  <div className="mb-3">
-                    <h3 className="heading-md">{profileTypePreview.profileType.label}</h3>
-                    {profileTypePreview.profileType.description ? (
-                      <p className="text-sm text-text-muted">
-                        {profileTypePreview.profileType.description}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                    {profileTypePreview.cases.map((previewCase) => (
-                      <PreviewCaseCard
-                        key={`${profileTypePreview.profileType.id}-${previewCase.case}`}
-                        previewCase={previewCase}
-                        result={result}
-                        onRetry={onRetry}
-                      />
-                    ))}
-                  </div>
-                </section>
-              ))}
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                {result.cases.map((previewCase) => (
+                  <PreviewCaseCard
+                    key={previewCase.case}
+                    previewCase={previewCase}
+                    result={result}
+                    onRetry={onRetry}
+                  />
+                ))}
+              </div>
             </div>
           </>
         ) : null}

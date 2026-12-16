@@ -151,8 +151,80 @@ router.use((_req, res, next) => {
   next();
 });
 router.get("/", controller.get);
+/**
+ * @openapi
+ * /v1/admin/class/{classroomId}/gradebook/reconciliation:
+ *   get:
+ *     summary: Compare historical participation credit with current grades without changing data
+ *     tags: [Gradebook]
+ *     security: [{ BearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: classroomId, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: Classroom-scoped results }
+ *       403: { description: Classroom access required }
+ * /v1/admin/class/{classroomId}/gradebook/blackboard/preview:
+ *   post:
+ *     summary: Review proposed point changes against an original Blackboard gradebook
+ *     tags: [Gradebook]
+ *     security: [{ BearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: classroomId, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [table, mapping]
+ *             properties:
+ *               table: { type: array, items: { type: array, items: { type: string } } }
+ *               mapping:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   required: [challengeId, column]
+ *                   properties:
+ *                     challengeId: { type: string }
+ *                     column: { type: integer, minimum: 0, description: Zero-based column in the original table }
+ *     responses:
+ *       200: { description: Classroom-scoped results }
+ *       403: { description: Classroom access required }
+ * /v1/admin/class/{classroomId}/gradebook/blackboard/download:
+ *   post:
+ *     summary: Recheck the preview digest and download a reviewed Blackboard CSV
+ *     tags: [Gradebook]
+ *     security: [{ BearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: classroomId, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [table, mapping, digest]
+ *             properties:
+ *               table: { type: array, items: { type: array, items: { type: string } } }
+ *               mapping:
+ *                 type: array
+ *                 items:
+ *                   type: object
+ *                   required: [challengeId, column]
+ *                   properties:
+ *                     challengeId: { type: string }
+ *                     column: { type: integer, minimum: 0, description: Zero-based column in the original table }
+ *               digest: { type: string }
+ *     responses:
+ *       200: { description: Reviewed UTF-8 CSV file }
+ *       403: { description: Classroom access required }
+ *       409: { description: Stale preview }
+ */
+router.get("/reconciliation", controller.reconcile);
 router.get("/settings", controller.settings);
 router.put("/settings", controller.updateSettings);
+router.post("/blackboard/preview", controller.blackboardPreview);
+router.post("/blackboard/download", controller.blackboardDownload);
 router.post("/export", controller.export);
 router.put(
   "/challenges/:challengeId/students/:studentId/adjustment",

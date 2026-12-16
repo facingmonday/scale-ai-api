@@ -79,7 +79,7 @@ async function recipients(challenge, selectedAudience, memberId) {
     classroomId: challenge.classroomId,
     challengeId: challenge._id,
     userId: { $in: ids },
-    studentSubmittedAt: { $type: "date" },
+    ...require("../../decision/completion").submittedQuery,
   })
     .select("userId")
     .lean();

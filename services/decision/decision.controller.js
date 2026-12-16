@@ -486,7 +486,6 @@ exports.getStudentSubmissions = async function (req, res) {
  *   - pageSize: Items per page (default: 50)
  *   - status: Filter by "submitted" or "missing" (optional)
  *   - search: Search by member name or email (optional)
- *   - profileType: Filter by profile type ID (optional)
  *   - generationMethod: Filter by decision generation method (MANUAL, AI, FORWARDED_PREVIOUS, etc.) (optional)
  *   - sortBy: Field to sort by (default: "submittedAt")
  *   - sortOrder: "asc" or "desc" (default: "desc")
@@ -503,7 +502,6 @@ exports.getSubmissionsForScenario = async function (req, res) {
 
     // Parse filter parameters
     const searchTerm = req.query.search; // Search by name or email
-    const storeTypeFilter = req.query.profileType; // Profile type ID
     const generationMethodFilter = req.query.generationMethod; // Generation method
 
     // Parse sort parameters
@@ -560,15 +558,6 @@ exports.getSubmissionsForScenario = async function (req, res) {
       });
     }
 
-    if (storeTypeFilter) {
-      submissionsWithStores = submissionsWithStores.filter((sub) => {
-        return (
-          sub.profile &&
-          sub.profile.profileType &&
-          sub.profile.profileType.toString() === storeTypeFilter
-        );
-      });
-    }
 
     if (generationMethodFilter) {
       submissionsWithStores = submissionsWithStores.filter((sub) => {
@@ -1385,7 +1374,7 @@ exports.getSubmissions = async function (req, res) {
       return {
         ...row,
         rowKey: String(row.userId) + ":" + String(row.challengeId),
-        ...require("./completion").completion(row.challenge || {}, row, row),
+        ...require("./completion").completion(row.challenge || {}, row._id ? row : null, row),
         generation: row.generation || null,
         variables: variables.get(String(row._id)) || {},
         // Backwards-compat / convenience fields like your existing endpoint:

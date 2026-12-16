@@ -64,10 +64,20 @@ test('failure restores button, shows no success, and permits retry', async () =>
   assert.equal(messages.filter(([, kind]) => kind === 'success').length, 1);
 });
 
-test('button is disabled before completed statistics exist', () => {
-  render(React.createElement(Button, { challenge: { ...challenge, stats: undefined }, classroom }));
-  const button = screen.getByRole('button', { name: 'Download results PDF' });
-  assert.equal(button.disabled, true);
-  fireEvent.click(button);
+test('button is hidden until completed statistics exist', () => {
+  const { rerender } = render(React.createElement(Button, { challenge: { ...challenge, stats: undefined }, classroom }));
+  for (const patch of [
+    { stats: undefined },
+    { isClosed: false },
+    { automationStatus: 'pending' },
+    { automationStatus: 'queuedForProcessing' },
+    { automationStatus: 'processing' },
+    { processingRun: { preparing: true } },
+  ]) {
+    rerender(React.createElement(Button, { challenge: { ...challenge, ...patch }, classroom }));
+    assert.equal(screen.queryByRole('button', { name: 'Download results PDF' }), null);
+  }
   assert.equal(calls.length, 0);
+  rerender(React.createElement(Button, { challenge, classroom }));
+  assert.equal(screen.getByRole('button', { name: 'Download results PDF' }).disabled, false);
 });

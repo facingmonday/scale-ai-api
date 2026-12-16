@@ -1,14 +1,7 @@
 import { CheckCircle2, Clock3, MinusCircle, XCircle } from "lucide-react";
 import type { Completion } from "@/types/completion";
 
-export const completionLabels = {
-  UPCOMING: "Upcoming",
-  PENDING: "Not yet submitted",
-  OVERDUE: "Overdue",
-  COMPLETED: "Completed",
-  NOT_COMPLETED: "Not completed",
-  NOT_APPLICABLE: "Not applicable",
-};
+import { completionLabels } from "../types/completion";
 
 const colors = {
   UPCOMING: "bg-ui-muted text-text-secondary",
@@ -59,11 +52,13 @@ export function StudentCompletion({
   const message =
     status === "COMPLETED" && data.studentSubmittedAt
       ? `You submitted this assignment on ${new Date(data.studentSubmittedAt).toLocaleString()}.`
-      : status === "NOT_COMPLETED"
-        ? `You did not submit before submissions closed. ${sources[method || data.generationMethod || ""] || ""}`
-        : status === "OVERDUE"
-          ? "The deadline has passed. You can still submit."
-          : "";
+      : status === "COMPLETED" && data.submissionEvidence?.startsWith("LEGACY_")
+        ? "Historical credit. Submission time unavailable."
+        : status === "NOT_COMPLETED"
+          ? `You did not submit before submissions closed. ${sources[method || data.generationMethod || ""] || ""}`
+          : status === "OVERDUE"
+            ? "The deadline has passed. You can still submit."
+            : "";
   return (
     <span className="my-2 flex flex-wrap items-center gap-2 text-sm">
       <CompletionBadge data={data} />

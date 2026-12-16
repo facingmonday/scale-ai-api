@@ -4,7 +4,7 @@ Teachers can use **Email students** on a challenge page to preview and send an a
 
 Automatic reminders are opt-in. Add one or more dates in the classroom timezone; pending reminders can be edited or cancelled. Daylight-saving times that do not exist or occur twice are rejected. The existing challenge lifecycle worker checks every five minutes and dispatches due reminders, including for instructor-controlled challenges. Delivery also depends on email queue latency.
 
-Recipients must have a current student enrollment and the organization's student role. Any existing decision counts as submitted. Enrollment, decision status, challenge availability, notification suppression, and email preferences are checked again before delivery. A passed deadline alone does not lock instructor-controlled submissions; the existing submission lock controls eligibility. Closed, locked, unpublished, or deleted challenges skip due reminders. Skipped reminders do not restart when a challenge reopens.
+Recipients must have a current student enrollment and the organization's student role. Verified saves and credited historical decisions suppress reminders. Automated decisions alone do not. Enrollment, decision status, challenge availability, notification suppression, and email preferences are checked again before delivery. A passed deadline alone does not lock instructor-controlled submissions; the existing submission lock controls eligibility. Closed, locked, unpublished, or deleted challenges skip due reminders. Skipped reminders do not restart when a challenge reopens.
 
 ## API
 

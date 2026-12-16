@@ -158,7 +158,7 @@ flowchart TB
 erDiagram
   Organization ||--o{ Member : contains
   Organization ||--o{ Classroom : owns
-  Organization ||--o{ StoreType : defines
+  Organization ||--o{ ClassroomTemplate : defines
   Organization ||--o{ ClassroomTemplate : defines
   Organization ||--o{ VariableDefinition : defines
 
@@ -171,7 +171,7 @@ erDiagram
   Member ||--o{ Store : owns
   Member ||--o{ Submission : submits
 
-  StoreType ||--o{ Store : templates
+  ClassroomTemplate ||--o{ Classroom : initializes
   Store ||--o{ VariableValue : has
   VariableDefinition ||--o{ VariableValue : describes
 
@@ -255,9 +255,9 @@ sequenceDiagram
   participant Ledger as Ledger Service
   participant Student as Student
 
-  Instructor->>API: Create classroom, variables, store types, and scenario
+  Instructor->>API: Create classroom, variables, shared economics, and scenario
   API->>Scenario: Persist classroom/scenario configuration
-  Scenario->>Mongo: Save Classroom, VariableDefinition, StoreType, Scenario
+  Scenario->>Mongo: Save Classroom, VariableDefinition, ClassroomTemplate, Scenario
 
   Student->>API: Create store and submit decisions
   API->>Scenario: Validate membership, scenario, and submission payload
@@ -297,7 +297,7 @@ sequenceDiagram
 
 ### Simulation Flow Description
 
-1. The instructor creates or configures classroom data, including store types, variable definitions, and scenarios.
+1. The instructor creates or configures classroom data, including shared economics, variable definitions, and scenarios.
 2. Students enroll in the classroom, create stores, and submit weekly scenario decisions.
 3. The instructor enters the scenario outcome. This outcome applies globally, while each student impact depends on store setup, submission choices, and ledger history.
 4. The scenario outcome controller persists the outcome and enqueues a `scenario-outcome-processing` job.
@@ -442,7 +442,7 @@ Core persisted entities include:
 
 - Organizations and members.
 - Classrooms and enrollments.
-- Store types, stores, variable definitions, and variable values.
+- Classroom templates, stores, variable definitions, and variable values.
 - Scenarios, scenario outcomes, and submissions.
 - Simulation jobs, simulation batches, and ledger entries.
 - Notifications.
@@ -525,7 +525,7 @@ Important control points:
 ## End-to-End Data Flow Summary
 
 1. **Identity creation and synchronization:** Users authenticate through Clerk. Clerk webhooks synchronize user, organization, and membership changes into MongoDB through the webhooks service.
-2. **Classroom setup:** Instructors use the API to create organizations, classrooms, enrollments, store types, variable definitions, and scenarios. These records are stored in MongoDB.
+2. **Classroom setup:** Instructors use the API to create organizations, classrooms, enrollments, shared economics, variable definitions, and scenarios. These records are stored in MongoDB.
 3. **Student setup:** Students join classes, create stores, and save variable values. Store and enrollment data is persisted in MongoDB and scoped to the classroom and organization.
 4. **Weekly submissions:** Students submit scenario decisions through the API. Submissions and their variable values are stored in MongoDB.
 5. **Outcome entry:** Instructors enter global scenario outcomes. The API stores the outcome and enqueues outcome processing in Redis.

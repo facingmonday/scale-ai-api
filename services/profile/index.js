@@ -33,12 +33,19 @@ const {
  *           schema:
  *             type: object
  *             required:
- *               - storeName
- *               - profileTypeId
+ *               - classroomId
+ *               - shopName
+ *               - storeDescription
  *             properties:
- *               storeName:
+ *               classroomId:
  *                 type: string
- *               profileTypeId:
+ *               studentId:
+ *                 type: string
+ *               imageUrl:
+ *                 type: string
+ *               shopName:
+ *                 type: string
+ *               storeDescription:
  *                 type: string
  *     responses:
  *       201:
@@ -61,7 +68,15 @@ const {
  *           schema:
  *             type: object
  *             properties:
- *               storeName:
+ *               classroomId:
+ *                 type: string
+ *               studentId:
+ *                 type: string
+ *               imageUrl:
+ *                 type: string
+ *               shopName:
+ *                 type: string
+ *               storeDescription:
  *                 type: string
  *     responses:
  *       200:

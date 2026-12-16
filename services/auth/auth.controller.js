@@ -173,6 +173,8 @@ exports.setActiveClassroom = async function (req, res, next) {
       activeClassroom: {
         _id: classroom._id,
         name: classroom.name,
+        startingCapital: classroom.startingCapital,
+        operatingDefaults: classroom.operatingDefaults,
         role: enrollment.role,
         studentId: enrollment.studentId || "",
         variableDefinitions,

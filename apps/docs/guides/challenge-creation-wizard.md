@@ -21,9 +21,9 @@ The existing `CHALLENGE_AI_MODEL`, then `AI_MODEL`, then `gpt-4o-mini` selection
 
 Context is restricted to the authorized organization and classroom: up to ten recent non-initialization challenges with their variables/outcomes, classroom prompts, active profiles and preset values, variable definitions, and metric definitions. Text and collection sizes are bounded. No student identities, submissions, or individual results are included.
 
-The wizard supports zero to 30 challenge-specific variables and requires a title, scenario, and public outcome. Send `variables: []` when skipping. Outcome suggestions then use the challenge, configured profile types and existing classroom decision definitions. Hidden guidance is optional; omitted or blank `hiddenNotes` is stored as an empty string. Each added variable's storage key must be distinct after label normalization.
+The wizard supports zero to 30 challenge-specific variables and requires a title, scenario, and public outcome. Send `variables: []` when skipping. Outcome suggestions then use the challenge, shared classroom economics and existing classroom decision definitions. Hidden guidance is optional; omitted or blank `hiddenNotes` is stored as an empty string. Each added variable's storage key must be distinct after label normalization.
 
-Suggested hidden guidance is either empty or 1–3 brief sentences (at most 60 words) describing the likely direction of effects on the configured profile types. For example, rain may reduce demand at outdoor venues while drawing customers into indoor stores, when those types are present in the classroom. Suggestions must not invent profile attributes or provide formulas, percentages, cost rules, or a replacement calculation method. Classroom calculation settings remain authoritative. Teachers can still edit their own guidance; existing drafts and saved outcomes are not rewritten.
+Suggested hidden guidance is optional and limited to three brief sentences describing how decisions may interact with the shared event. It must preserve classroom financial assumptions. Students see the public outcome only.
 
 ## Scheduling
 

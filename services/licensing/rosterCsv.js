@@ -53,7 +53,10 @@ function parseRosterCsv(csv) {
   if (!headerRow) return [];
 
   const headers = headerRow.map((header) =>
-    header.replace(/^\uFEFF/, "").trim().toLowerCase(),
+    header
+      .replace(/^\uFEFF/, "")
+      .trim()
+      .toLowerCase(),
   );
 
   return dataRows.map((values) => {
@@ -63,11 +66,17 @@ function parseRosterCsv(csv) {
     });
 
     return {
-      email: row.email || row["email address"] || "",
-      studentId:
-        row.studentid || row.student_id || row["student id"] || "",
-      firstName:
-        row.firstname || row.first_name || row["first name"] || "",
+      email:
+        row.email ||
+        row["email address"] ||
+        row["student email"] ||
+        row["university email"] ||
+        "",
+      ...(row.username || row.lmsusername || row.lms_username
+        ? { lmsUsername: row.username || row.lmsusername || row.lms_username }
+        : {}),
+      studentId: row.studentid || row.student_id || row["student id"] || "",
+      firstName: row.firstname || row.first_name || row["first name"] || "",
       lastName: row.lastname || row.last_name || row["last name"] || "",
       section: row.section || row.group || "",
     };

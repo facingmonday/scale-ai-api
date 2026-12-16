@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const baseSchema = require("../../lib/baseSchema");
+const { dispatchRecoveryIndex } = require("./lib/recoveryQueries");
 
 const simulationJobSchema = new mongoose.Schema({
   classroomId: {
@@ -130,6 +131,7 @@ const simulationJobSchema = new mongoose.Schema({
 // Compound indexes for performance
 simulationJobSchema.index({ challengeId: 1, userId: 1 }, { unique: true });
 simulationJobSchema.index({ status: 1 });
+simulationJobSchema.index(dispatchRecoveryIndex.key, dispatchRecoveryIndex.options);
 simulationJobSchema.index({ challengeId: 1, status: 1 });
 simulationJobSchema.index({
   challengeId: 1,

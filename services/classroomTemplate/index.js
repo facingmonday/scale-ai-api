@@ -41,6 +41,31 @@ router.get(
 /**
  * @openapi
  * /v1/admin/classroom-templates/{templateId}:
+ *   patch:
+ *     summary: Set starting capital for future classrooms using this organization template
+ *     tags: [Classroom Templates]
+ *     security:
+ *       - BearerAuth: []
+ *     parameters:
+ *       - name: templateId
+ *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [startingCapital]
+ *             properties:
+ *               startingCapital:
+ *                 type: number
+ *                 minimum: 0
+ *     responses:
+ *       200:
+ *         description: Updated organization template
  *   get:
  *     summary: Get classroom template by ID
  *     description: Retrieve detailed configurations for a specific template. Requires org:admin role.
@@ -226,5 +251,7 @@ router.put(
   checkRole("org:admin"),
   controller.importFromClass
 );
+
+router.patch("/admin/classroom-templates/:templateId", requireAuth(), checkRole("org:admin"), controller.updateCapital);
 
 module.exports = router;

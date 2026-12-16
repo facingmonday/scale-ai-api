@@ -1,6 +1,12 @@
 const MetricDefinition = require("./metricDefinition.model");
 const Classroom = require("../classroom/classroom.model");
 const Enrollment = require("../enrollment/enrollment.model");
+const {cashKeys} = require("../classroomTemplate/economics");
+
+async function requiredForCash(classroomId, organization, key) {
+  const classroom = await Classroom.findOne({_id:classroomId, organization}).select("cashRule").lean();
+  return classroom?.cashRule && cashKeys(classroom.cashRule).includes(key);
+}
 
 /**
  * Create metric definition
@@ -145,6 +151,10 @@ exports.updateMetricDefinition = async function (req, res) {
       });
     }
 
+    if ((req.body.isActive === false || (req.body.dataType && req.body.dataType !== "number") ||
+          (req.body.format && req.body.format !== "currency")) && await requiredForCash(classroomId,organizationId,key)) {
+      return res.status(400).json({error:"Cash calculations require this active numeric currency metric."});
+    }
     const allowedFields = [
       "label",
       "description",
@@ -287,6 +297,9 @@ exports.deleteMetricDefinition = async function (req, res) {
       return res.status(404).json({ error: "Metric definition not found" });
     }
 
+    if (await requiredForCash(classroomId,organizationId,key)) {
+      return res.status(400).json({error:"This metric is required for classroom cash calculations."});
+    }
     await definition.softDelete();
     await MetricDefinition.ensurePrimaryLeaderboardMetric(
       classroomId,

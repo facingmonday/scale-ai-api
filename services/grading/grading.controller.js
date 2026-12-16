@@ -49,14 +49,12 @@ function handleError(res, error) {
       name: error.name,
       code: error.code,
     });
-  res
-    .status(status)
-    .json({
-      error:
-        status >= 500
-          ? "Gradebook is temporarily unavailable. Please try again."
-          : error.message,
-    });
+  res.status(status).json({
+    error:
+      status >= 500
+        ? "Gradebook is temporarily unavailable. Please try again."
+        : error.message,
+  });
 }
 
 function handler(action) {
@@ -71,6 +69,9 @@ function handler(action) {
   };
 }
 
+exports.reconcile = handler((_req, context) =>
+  require("./reconciliation").reconcile(context),
+);
 exports.get = handler((req, context) =>
   service.getGradebook({
     ...context,
@@ -127,6 +128,37 @@ exports.updateSettings = handler(async (req, context) => {
   return { defaultChallengePoints: points };
 });
 
+function reserveExport(context) {
+  const key = `${context.organizationId}:${context.actor}`;
+  // Bound export work per API process; no worker queue or connection pool changes.
+  if (activeExports.size >= 2 || activeExports.has(key))
+    throw service.fail(
+      "An export is already running. Please try again shortly.",
+      429,
+    );
+  activeExports.add(key);
+  return key;
+}
+function blackboardHandler(isDownload) {
+  return async (req, res) => {
+    let key;
+    try {
+      const context = await authorize(req);
+      key = reserveExport(context);
+      const { prepareBlackboard, download } = require("./blackboard");
+      const review = await prepareBlackboard(context, req.body || {});
+      if (!isDownload) return res.json({ data: review });
+      const file = download(req.body.table, review, req.body.digest);
+      res.attachment("blackboard-grades.csv").type("text/csv").send(file);
+    } catch (error) {
+      handleError(res, error);
+    } finally {
+      if (key) activeExports.delete(key);
+    }
+  };
+}
+exports.blackboardPreview = blackboardHandler(false);
+exports.blackboardDownload = blackboardHandler(true);
 exports.export = async (req, res) => {
   const abort = new AbortController();
   const onClose = () => abort.abort();
@@ -134,15 +166,7 @@ exports.export = async (req, res) => {
   let timeout;
   try {
     const context = await authorize(req);
-    const key = `${context.organizationId}:${context.actor}`;
-    // Bound export work per API process; no worker queue or connection pool changes.
-    if (activeExports.size >= 2 || activeExports.has(key))
-      throw service.fail(
-        "An export is already running. Please try again shortly.",
-        429,
-      );
-    activeExports.add(key);
-    exportKey = key;
+    exportKey = reserveExport(context);
     res.on("close", onClose);
     timeout = setTimeout(() => {
       abort.abort();

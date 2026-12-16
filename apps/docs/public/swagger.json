@@ -57,7 +57,6 @@
             "type": "string",
             "enum": [
               "profile",
-              "profileType",
               "challenge",
               "decision",
               "outcome"
@@ -118,44 +117,6 @@
           }
         }
       },
-      "ProfileType": {
-        "type": "object",
-        "required": [
-          "classroomId",
-          "key",
-          "label"
-        ],
-        "properties": {
-          "_id": {
-            "type": "string"
-          },
-          "classroomId": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "description": {
-            "type": "string"
-          },
-          "startingBalance": {
-            "type": "number"
-          },
-          "initialStartupCost": {
-            "type": "number"
-          },
-          "isActive": {
-            "type": "boolean"
-          },
-          "variables": {
-            "type": "object",
-            "description": "Map of preset variables for this profile type."
-          }
-        }
-      },
       "Profile": {
         "type": "object",
         "required": [
@@ -163,9 +124,7 @@
           "userId",
           "studentId",
           "shopName",
-          "storeDescription",
-          "storeLocation",
-          "profileType"
+          "storeDescription"
         ],
         "properties": {
           "_id": {
@@ -186,19 +145,8 @@
           "storeDescription": {
             "type": "string"
           },
-          "storeLocation": {
-            "type": "string"
-          },
           "imageUrl": {
             "type": "string"
-          },
-          "profileType": {
-            "type": "string",
-            "description": "ProfileType ID reference."
-          },
-          "variables": {
-            "type": "object",
-            "description": "Map of user-defined variable overrides."
           }
         }
       },
@@ -612,7 +560,22 @@
           },
           "payload": {
             "type": "object",
-            "description": "Flexible template payload definition containing presets and configurations."
+            "properties": {
+              "startingCapital": {
+                "type": "number",
+                "minimum": 0,
+                "default": 50000
+              },
+              "cashRule": {
+                "type": "string"
+              },
+              "operatingDefaults": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "number"
+                }
+              }
+            }
           },
           "createdBy": {
             "type": "string"
@@ -691,6 +654,18 @@
           },
           "allowAnonymousJoin": {
             "type": "boolean"
+          },
+          "startingCapital": {
+            "type": "number",
+            "readOnly": true
+          },
+          "operatingDefaults": {
+            "type": "object",
+            "readOnly": true
+          },
+          "cashRule": {
+            "type": "string",
+            "readOnly": true
           },
           "prompts": {
             "type": "array",
@@ -1277,94 +1252,42 @@
         }
       }
     },
-    "/v1/student/profile-types": {
+    "/v1/student/submissions": {
       "get": {
-        "summary": "Get profile types for student",
-        "description": "Retrieve all profile types/store templates available in the active classroom.",
+        "summary": "Read the current student’s saved answers and receipt references for published challenges",
         "tags": [
-          "Profile Types"
+          "Student Activity"
         ],
         "security": [
           {
             "BearerAuth": []
           }
         ],
+        "parameters": [
+          {
+            "in": "query",
+            "name": "classroomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "List of store templates.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ProfileType"
-                  }
-                }
-              }
-            }
+            "description": "Classroom-scoped results"
+          },
+          "403": {
+            "description": "Classroom access required"
           }
         }
       }
     },
-    "/v1/admin/profile-types": {
-      "post": {
-        "summary": "Create profile type template",
-        "description": "Define a new profile type template. Requires org:admin role.",
-        "tags": [
-          "Profile Types"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Profile type template created.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileType"
-                }
-              }
-            }
-          }
-        }
-      },
+    "/v1/admin/students/{studentId}/submissions/{challengeId}": {
       "get": {
-        "summary": "Get all profile types (Instructor)",
-        "description": "Retrieve all profile types configured. Requires org:admin role.",
+        "summary": "Read classroom submission evidence including lifecycle and grade history",
         "tags": [
-          "Profile Types"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of profile types.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ProfileType"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/admin/profile-types/{storeTypeId}": {
-      "put": {
-        "summary": "Update profile type template",
-        "description": "Modify settings of a profile type template. Requires org:admin role.",
-        "tags": [
-          "Profile Types"
+          "Student Activity"
         ],
         "security": [
           {
@@ -1373,8 +1296,24 @@
         ],
         "parameters": [
           {
-            "name": "storeTypeId",
             "in": "path",
+            "name": "studentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "challengeId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "classroomId",
             "required": true,
             "schema": {
               "type": "string"
@@ -1383,75 +1322,10 @@
         ],
         "responses": {
           "200": {
-            "description": "Updated successfully.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileType"
-                }
-              }
-            }
-          }
-        }
-      },
-      "get": {
-        "summary": "Get profile type by ID",
-        "description": "Retrieve detailed configurations for a specific profile type template. Requires org:admin role.",
-        "tags": [
-          "Profile Types"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "storeTypeId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Profile type configuration.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProfileType"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "summary": "Delete profile type template",
-        "description": "Removes a profile type template. Requires org:admin role.",
-        "tags": [
-          "Profile Types"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "storeTypeId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Deleted successfully."
+            "description": "Classroom-scoped results"
+          },
+          "403": {
+            "description": "Classroom access required"
           }
         }
       }
@@ -1475,14 +1349,24 @@
               "schema": {
                 "type": "object",
                 "required": [
-                  "storeName",
-                  "profileTypeId"
+                  "classroomId",
+                  "shopName",
+                  "storeDescription"
                 ],
                 "properties": {
-                  "storeName": {
+                  "classroomId": {
                     "type": "string"
                   },
-                  "profileTypeId": {
+                  "studentId": {
+                    "type": "string"
+                  },
+                  "imageUrl": {
+                    "type": "string"
+                  },
+                  "shopName": {
+                    "type": "string"
+                  },
+                  "storeDescription": {
                     "type": "string"
                   }
                 }
@@ -1521,7 +1405,19 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "storeName": {
+                  "classroomId": {
+                    "type": "string"
+                  },
+                  "studentId": {
+                    "type": "string"
+                  },
+                  "imageUrl": {
+                    "type": "string"
+                  },
+                  "shopName": {
+                    "type": "string"
+                  },
+                  "storeDescription": {
                     "type": "string"
                   }
                 }
@@ -2866,7 +2762,7 @@
     "/v1/licensing/classrooms/{classroomId}/roster-import": {
       "post": {
         "summary": "Import roster",
-        "description": "Upload student roster for classroom access control. Requires org:admin role.",
+        "description": "Submit rows or CSV and optional Blackboard identifiers from the roster preview. Include its digest for stale-preview protection. Dual-file imports require this digest.",
         "tags": [
           "Licensing"
         ],
@@ -2888,6 +2784,70 @@
         "responses": {
           "200": {
             "description": "Import log record."
+          }
+        }
+      }
+    },
+    "/v1/licensing/classrooms/{classroomId}/roster-import/preview": {
+      "post": {
+        "summary": "Preview roster identities, seat availability and changes without writing",
+        "tags": [
+          "Licensing"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "classroomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "csv": {
+                    "type": "string"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "blackboard": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Classroom-scoped results"
+          },
+          "403": {
+            "description": "Classroom access required"
           }
         }
       }
@@ -3703,6 +3663,196 @@
         }
       }
     },
+    "/v1/admin/class/{classroomId}/gradebook/reconciliation": {
+      "get": {
+        "summary": "Compare historical participation credit with current grades without changing data",
+        "tags": [
+          "Gradebook"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "classroomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Classroom-scoped results"
+          },
+          "403": {
+            "description": "Classroom access required"
+          }
+        }
+      }
+    },
+    "/v1/admin/class/{classroomId}/gradebook/blackboard/preview": {
+      "post": {
+        "summary": "Review proposed point changes against an original Blackboard gradebook",
+        "tags": [
+          "Gradebook"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "classroomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "table",
+                  "mapping"
+                ],
+                "properties": {
+                  "table": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "mapping": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "challengeId",
+                        "column"
+                      ],
+                      "properties": {
+                        "challengeId": {
+                          "type": "string"
+                        },
+                        "column": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Zero-based column in the original table"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Classroom-scoped results"
+          },
+          "403": {
+            "description": "Classroom access required"
+          }
+        }
+      }
+    },
+    "/v1/admin/class/{classroomId}/gradebook/blackboard/download": {
+      "post": {
+        "summary": "Recheck the preview digest and download a reviewed Blackboard CSV",
+        "tags": [
+          "Gradebook"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "classroomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "table",
+                  "mapping",
+                  "digest"
+                ],
+                "properties": {
+                  "table": {
+                    "type": "array",
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "mapping": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "challengeId",
+                        "column"
+                      ],
+                      "properties": {
+                        "challengeId": {
+                          "type": "string"
+                        },
+                        "column": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Zero-based column in the original table"
+                        }
+                      }
+                    }
+                  },
+                  "digest": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reviewed UTF-8 CSV file"
+          },
+          "403": {
+            "description": "Classroom access required"
+          },
+          "409": {
+            "description": "Stale preview"
+          }
+        }
+      }
+    },
     "/v1/enrollment/my-classes": {
       "get": {
         "summary": "Get user classes",
@@ -4345,6 +4495,51 @@
       }
     },
     "/v1/admin/classroom-templates/{templateId}": {
+      "patch": {
+        "summary": "Set starting capital for future classrooms using this organization template",
+        "tags": [
+          "Classroom Templates"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "templateId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "startingCapital"
+                ],
+                "properties": {
+                  "startingCapital": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated organization template"
+          }
+        }
+      },
       "get": {
         "summary": "Get classroom template by ID",
         "description": "Retrieve detailed configurations for a specific template. Requires org:admin role.",
@@ -4547,6 +4742,66 @@
         "responses": {
           "200": {
             "description": "Overwritten successfully."
+          }
+        }
+      }
+    },
+    "/v1/admin/class/{classroomId}/semester-setup": {
+      "get": {
+        "summary": "Check current semester readiness and progress",
+        "tags": [
+          "Classroom"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "classroomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Classroom-scoped results"
+          },
+          "403": {
+            "description": "Classroom access required"
+          }
+        }
+      },
+      "post": {
+        "summary": "Record invitation link copy and refresh setup",
+        "tags": [
+          "Classroom"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "classroomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Classroom-scoped results"
+          },
+          "403": {
+            "description": "Classroom access required"
           }
         }
       }
@@ -5375,8 +5630,8 @@
     },
     "/v1/admin/challenges/{challengeId}/preview": {
       "post": {
-        "summary": "Preview challenge outcomes by store type",
-        "description": "Runs fresh, synthetic Week 0 simulations in memory for active store types without creating decisions, jobs, ledgers, notifications, or student feedback. Requires org:admin role.",
+        "summary": "Preview challenge outcomes for the classroom",
+        "description": "Runs fresh, synthetic Week 0 simulations in memory for the classroom without creating decisions, jobs, ledgers, notifications, or student feedback. Requires org:admin role.",
         "tags": [
           "Challenges"
         ],
@@ -5404,17 +5659,13 @@
                 "properties": {
                   "targets": {
                     "type": "array",
-                    "description": "Optional failed cases to retry. Omit to run every applicable case for every active store type.",
+                    "description": "Optional failed cases to retry. Omit to run every applicable case for the classroom.",
                     "items": {
                       "type": "object",
                       "required": [
-                        "profileTypeId",
                         "case"
                       ],
                       "properties": {
-                        "profileTypeId": {
-                          "type": "string"
-                        },
                         "case": {
                           "type": "string",
                           "enum": [

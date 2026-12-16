@@ -13,7 +13,7 @@ export type VariableDefinition = BaseSchema & {
   key: string; // Unique within class
   label: string;
   description: string;
-  appliesTo: "profile" | "challenge" | "decision" | "profileType" | "outcome";
+  appliesTo: "profile" | "challenge" | "decision" | "outcome";
 } & (
     | {
         dataType: "number";

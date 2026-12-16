@@ -4,20 +4,17 @@ import axios from "axios";
 
 async function create(data: {
   classroomId: string;
-  studentId: string;
+  studentId?: string;
   shopName: string;
-  profileType: string;
-  storeDescription?: string;
-  storeLocation?: string;
+  storeDescription: string;
   imageUrl?: string;
-  variables?: Record<string, unknown>;
 }) {
   const response = await axios.post(
     `${API_HOST}/${API_VERSION}/student/profile`,
     data,
     {
       headers: await TokenHandler.getHeaders(),
-    }
+    },
   );
   return response.data;
 }
@@ -52,19 +49,16 @@ async function update(
   data: {
     studentId?: string;
     shopName?: string;
-    profileType?: string;
     storeDescription?: string;
-    storeLocation?: string;
     imageUrl?: string;
-    variables?: Record<string, unknown>;
-  }
+  },
 ) {
   const response = await axios.put(
     `${API_HOST}/${API_VERSION}/student/profile`,
     { ...data, classroomId },
     {
       headers: await TokenHandler.getHeaders(),
-    }
+    },
   );
   return response.data;
 }

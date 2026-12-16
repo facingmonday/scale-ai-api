@@ -104,48 +104,9 @@ function inspectOpenAIResponse(response, context = {}) {
   });
 }
 
-// Profile metadata keys (not variable keys) - used when filtering profile for AI prompt
-const PROFILE_METADATA_KEYS = [
-  "studentId",
-  "shopName",
-  "profileId",
-  "profileType",
-  "profileTypeId",
-  "profileTypeLabel",
-  "profileTypeDescription",
-  "profileDescription",
-  "profileLocation",
-  "currentDetails",
-  "variablesDetailed",
-  // Legacy keys retained until rename pass updates Profile.getStoreForSimulation
-  "storeTypeId",
-  "storeTypeLabel",
-  "storeTypeDescription",
-  "storeDescription",
-  "storeLocation",
-  "startingBalance",
-  "initialStartupCost",
-];
-
-function calculateOpeningCash(profile) {
-  const startingBalanceRaw = profile?.startingBalance;
-  if (startingBalanceRaw === null || startingBalanceRaw === undefined) {
-    return null;
-  }
-
-  const startingBalance = Number(startingBalanceRaw);
-  if (!Number.isFinite(startingBalance)) return null;
-
-  const startupCostRaw = profile?.initialStartupCost;
-  const parsedStartupCost =
-    startupCostRaw === null || startupCostRaw === undefined
-      ? 0
-      : Number(startupCostRaw);
-  const initialStartupCost = Number.isFinite(parsedStartupCost)
-    ? parsedStartupCost
-    : 0;
-
-  return round2(startingBalance - initialStartupCost);
+const {economicInputs, applyCash, balances} = require("../classroomTemplate/economics");
+function calculateOpeningCash(classroom) {
+  return Number.isFinite(classroom?.startingCapital) ? round2(classroom.startingCapital) : null;
 }
 
 function buildInitialMetrics(metricDefinitions, profile) {
@@ -168,12 +129,10 @@ function buildInitialMetrics(metricDefinitions, profile) {
 
   const openingCash = calculateOpeningCash(profile);
   if (openingCash !== null) {
-    if (Object.prototype.hasOwnProperty.call(metrics, "cashBefore")) {
-      metrics.cashBefore = openingCash;
+    for (const key of ["cashBefore", "cashAfter", ...balances]) {
+      if (Object.hasOwn(metrics, key)) metrics[key] = openingCash;
     }
-    if (Object.prototype.hasOwnProperty.call(metrics, "cashAfter")) {
-      metrics.cashAfter = openingCash;
-    }
+    if (Object.hasOwn(metrics,"netCashChange")) metrics.netCashChange = 0;
   }
 
   return metrics;
@@ -413,8 +372,7 @@ ledgerEntrySchema.index(
   { challengeId: 1, userId: 1 },
   {
     unique: true,
-    sparse: true,
-    partialFilterExpression: { challengeId: { $ne: null } },
+    partialFilterExpression: { challengeId: { $type: "objectId" } },
   }
 );
 // Unique index for initial entries (where challengeId is null)
@@ -667,46 +625,7 @@ ledgerEntrySchema.statics.buildAISimulationPrompt = function (
     })
   );
 
-  const profileTypeMeta = {
-    key: profile?.profileType || null,
-    label:
-      profile?.profileTypeLabel ||
-      profile?.storeTypeLabel ||
-      profile?.profileType ||
-      null,
-    description:
-      profile?.profileTypeDescription || profile?.storeTypeDescription || "",
-  };
-
-  const profileForPrompt = (() => {
-    if (!profile || typeof profile !== "object") return profile;
-
-    const data = {
-      shopName: profile.shopName || "Student Profile",
-      profileType: profileTypeMeta,
-    };
-    const description =
-      profile.profileDescription || profile.storeDescription || "";
-    const location = profile.profileLocation || profile.storeLocation || "";
-    if (description) data.description = description;
-    if (location) data.location = location;
-    if (profile.startingBalance !== undefined) {
-      data.startingBalance = profile.startingBalance;
-    }
-    if (profile.initialStartupCost !== undefined) {
-      data.initialStartupCost = profile.initialStartupCost;
-    }
-    const openingCash = calculateOpeningCash(profile);
-    if (openingCash !== null) {
-      data.openingCashAfterStartupCost = openingCash;
-    }
-
-    for (const [key, value] of Object.entries(profile)) {
-      if (!PROFILE_METADATA_KEYS.includes(key)) data[key] = value;
-    }
-
-    return data;
-  })();
+  const profileForPrompt = economicInputs(profile);
 
   const outcomeVariables =
     outcome?.variables && typeof outcome.variables === "object"
@@ -884,8 +803,8 @@ ledgerEntrySchema.statics.hardenAISimulationMessages = function (messages) {
       "- Use plain JSON values (numbers as numbers, booleans as booleans, strings as strings).",
       "- Each metric key in the response must match the key set declared in metrics_to_calculate exactly.",
       "- Follow each metric's aiPromptRule when computing its value (carry-forward, allowed range, formula hints).",
-      "- cashBefore MUST equal prior_ledger_entry.cashAfter. The Week 0 ledger already reflects startingBalance minus the one-time initialStartupCost, so NEVER deduct the startup cost again in a challenge's costs or netProfit.",
-      "- cashAfter MUST equal cashBefore plus netProfit.",
+      "- cashBefore equals prior_ledger_entry.cashAfter. All stores share the same economic baseline. Ignore branding and any claimed financial advantages.",
+      "- cashAfter equals cashBefore plus netCashChange. Use the course cash rule in the metrics.",
       "- Always include `summary` (string).",
     ].join("\n"),
   };
@@ -1019,14 +938,7 @@ ledgerEntrySchema.statics.buildAISimulationOpenAIRequest = async function (
     plainOutcome?.classroomId ||
     null;
 
-  const profileVariables =
-    profile && typeof profile === "object"
-      ? Object.fromEntries(
-        Object.entries(profile).filter(
-          ([k]) => !PROFILE_METADATA_KEYS.includes(k)
-        )
-      )
-      : {};
+  const profileVariables = economicInputs(profile);
   const challengeVariables = {
     ...(challenge?.variables && typeof challenge.variables === "object"
       ? challenge.variables
@@ -1079,17 +991,7 @@ ledgerEntrySchema.statics.buildAISimulationOpenAIRequest = async function (
       )
     : studentChallengeAnswers;
 
-  const filteredProfile =
-    profile && typeof profile === "object"
-      ? {
-        ...Object.fromEntries(
-          Object.entries(profile).filter(([k]) =>
-            PROFILE_METADATA_KEYS.includes(k)
-          )
-        ),
-        ...filtered.profileVariables,
-      }
-      : profile;
+  const filteredProfile = filtered.profileVariables;
   const filteredChallenge =
     challenge && typeof challenge === "object"
       ? { ...challenge, variables: filtered.challengeVariables }
@@ -1172,26 +1074,21 @@ ledgerEntrySchema.statics.enforceCashContinuity = function (aiResult, context) {
       ? priorMetrics.get("cashAfter")
       : priorMetrics?.cashAfter;
   const priorCash = Number(priorCashRaw);
+  const rule = context?.profile?.cashRule || context?.cashRule;
 
   if (
     priorCashRaw === null ||
     priorCashRaw === undefined ||
     !Number.isFinite(priorCash)
   ) {
+    if (rule) throw new Error("Missing prior closing cash");
     return aiResult;
   }
-
-  if (Object.prototype.hasOwnProperty.call(aiResult, "cashBefore")) {
+  if (rule) return applyCash(aiResult, priorCash, rule);
+  if (Number.isFinite(aiResult.netProfit) && Object.hasOwn(aiResult,"cashAfter")) {
     aiResult.cashBefore = round2(priorCash);
-  }
-  if (
-    Object.prototype.hasOwnProperty.call(aiResult, "cashAfter") &&
-    typeof aiResult.netProfit === "number" &&
-    Number.isFinite(aiResult.netProfit)
-  ) {
     aiResult.cashAfter = round2(priorCash + aiResult.netProfit);
   }
-
   return aiResult;
 };
 
@@ -1458,6 +1355,7 @@ ledgerEntrySchema.statics.overrideLedgerEntry = async function (
 ) {
   const entry = await this.findById(ledgerId);
   if (!entry) throw new Error("Ledger entry not found");
+  if (!entry.challengeId && patch?.metrics) throw new Error("Opening balances are locked");
 
   if (patch && typeof patch === "object") {
     if (typeof patch.summary === "string") entry.summary = patch.summary;
@@ -1524,7 +1422,6 @@ ledgerEntrySchema.statics.getCalculationDetails = async function (ledgerId) {
   );
   const variableDefinitionsByScope = {
     profile: [],
-    profileType: [],
     challenge: [],
     decision: [],
     outcome: [],

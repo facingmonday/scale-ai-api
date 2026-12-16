@@ -20,6 +20,7 @@ const enrollmentSchema = new mongoose.Schema({
     required: true,
     default: "member",
   },
+  lmsUsername: { type: String, trim: true, lowercase: true },
   studentId: {
     type: String,
     trim: true,
@@ -370,60 +371,17 @@ enrollmentSchema.statics.processRosterExport = async function (
     return Number.isNaN(d.getTime()) ? "" : d.toISOString();
   };
 
-  const asJson = (v) => {
-    if (!v || typeof v !== "object") return "";
-    try {
-      return JSON.stringify(v);
-    } catch (e) {
-      return "";
-    }
-  };
 
   // Build a strict, safe export shape (no ObjectIds / no Clerk ids / no internal metadata)
   const csvRows = roster.map((item) => {
     const profile = item.profile || null;
-    const profileType =
-      profile && typeof profile.profileType === "object" && profile.profileType
-        ? profile.profileType
-        : null;
 
-    // ProfileType label/description should come from the populated profileType doc when available,
-    // else fall back to the backward-compatible top-level storeTypeLabel/storeTypeKey.
-    const storeTypeLabel =
-      (profileType &&
-      profileType.label !== undefined &&
-      profileType.label !== null
-        ? profileType.label
-        : profile?.storeTypeLabel || profile?.storeTypeKey) || "";
-    const storeTypeDescription =
-      profileType &&
-      profileType.description !== undefined &&
-      profileType.description !== null
-        ? profileType.description
-        : "";
-    const storeTypeKey =
-      (profileType && profileType.key !== undefined && profileType.key !== null
-        ? profileType.key
-        : profile?.storeTypeKey) || "";
-
-    const storeVariables =
-      profile && profile.variables && typeof profile.variables === "object"
-        ? profile.variables
-        : null;
-    const storeTypeVariables =
-      profileType &&
-      profileType.variables &&
-      typeof profileType.variables === "object"
-        ? profileType.variables
-        : null;
 
     return {
       // Profile (priority order)
       storeStudentId: asString(profile?.studentId),
       storeShopName: asString(profile?.shopName),
       storeDescription: asString(profile?.storeDescription),
-      storeTypeLabel: asString(storeTypeLabel),
-      storeTypeDescription: asString(storeTypeDescription),
 
       // Member
       memberFirstName: asString(item.firstName),
@@ -436,13 +394,8 @@ enrollmentSchema.statics.processRosterExport = async function (
       enrollmentJoinedAt: asIsoDate(item.joinedAt),
 
       // Other profile info
-      storeLocation: asString(profile?.storeLocation),
       storeImageUrl: asString(profile?.imageUrl),
-      storeTypeKey: asString(storeTypeKey),
 
-      // Variable maps (kept as JSON to avoid exploding columns and to prevent ObjectId leakage)
-      storeVariablesJson: asJson(storeVariables),
-      storeTypeVariablesJson: asJson(storeTypeVariables),
     };
   });
 
@@ -451,8 +404,6 @@ enrollmentSchema.statics.processRosterExport = async function (
     { label: "profile.studentId", value: "storeStudentId" },
     { label: "profile.shopName", value: "storeShopName" },
     { label: "profile.storeDescription", value: "storeDescription" },
-    { label: "profileType.label", value: "storeTypeLabel" },
-    { label: "profileType.description", value: "storeTypeDescription" },
 
     { label: "member.firstName", value: "memberFirstName" },
     { label: "member.lastName", value: "memberLastName" },
@@ -462,12 +413,8 @@ enrollmentSchema.statics.processRosterExport = async function (
     { label: "enrollment.role", value: "enrollmentRole" },
     { label: "enrollment.joinedAt", value: "enrollmentJoinedAt" },
 
-    { label: "profile.storeLocation", value: "storeLocation" },
     { label: "profile.imageUrl", value: "storeImageUrl" },
-    { label: "profileType.key", value: "storeTypeKey" },
 
-    { label: "profile.variablesJson", value: "storeVariablesJson" },
-    { label: "profileType.variablesJson", value: "storeTypeVariablesJson" },
   ];
 
   const parser = new Parser({
@@ -756,7 +703,7 @@ enrollmentSchema.statics.ensureJoin = async function ({
     classroom.ownership.toString() === member._id.toString();
   const role = isOrgAdmin || isOwner ? "admin" : "member";
 
-  let rosterStudentId;
+  let rosterStudentId, lmsUsername;
   if (role === "member") {
     const { claim } = await SeatClaim.claimSeatOrRequireCheckout({
       classroom,
@@ -775,7 +722,7 @@ enrollmentSchema.statics.ensureJoin = async function ({
         classroomId: classroom._id,
         organization: organization._id,
       })
-        .select("studentId")
+        .select("studentId lmsUsername")
         .lean();
     }
 
@@ -786,11 +733,12 @@ enrollmentSchema.statics.ensureJoin = async function ({
         email: studentEmail.trim().toLowerCase(),
         status: { $ne: "revoked" },
       })
-        .select("studentId")
+        .select("studentId lmsUsername")
         .lean();
     }
 
     rosterStudentId = rosterSeat?.studentId || undefined;
+    lmsUsername = rosterSeat?.lmsUsername || undefined;
   }
 
   const clerkMembership = await Member.getOrCreateClerkOrgMembership(
@@ -805,8 +753,9 @@ enrollmentSchema.statics.ensureJoin = async function ({
   });
 
   if (enrollment && !enrollment.isRemoved) {
-    if (!enrollment.studentId && rosterStudentId) {
-      enrollment.studentId = rosterStudentId;
+    if ((!enrollment.studentId && rosterStudentId) || (!enrollment.lmsUsername && lmsUsername)) {
+      enrollment.studentId ||= rosterStudentId;
+      enrollment.lmsUsername ||= lmsUsername;
       enrollment.updatedBy = clerkUserId;
       await enrollment.save();
     }
@@ -817,7 +766,8 @@ enrollmentSchema.statics.ensureJoin = async function ({
     enrollment.restore();
     enrollment.role = role;
     enrollment.organization = organization._id;
-    enrollment.studentId = rosterStudentId;
+    enrollment.studentId ||= rosterStudentId;
+    enrollment.lmsUsername ||= lmsUsername;
     enrollment.updatedBy = clerkUserId;
     await enrollment.save();
     return { organization, classroom, enrollment };
@@ -827,7 +777,7 @@ enrollmentSchema.statics.ensureJoin = async function ({
     classroomId: classroom._id,
     userId: member._id,
     role,
-    studentId: rosterStudentId,
+    studentId: rosterStudentId, lmsUsername,
     joinedAt: new Date(),
     organization: organization._id,
     createdBy: clerkUserId,

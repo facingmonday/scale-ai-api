@@ -46,7 +46,7 @@ async function recordDecision(decision, variables, action, session) {
         key: `decision:${randomUUID()}`,
         action: studentSubmitted ? action : "decision_generated",
         method,
-        at: new Date(),
+        at: studentSubmitted ? decision.studentLastSubmittedAt || decision.studentSubmittedAt : new Date(),
         answers: {
           variables,
           challengeVariableAnswers: decision.challengeVariableAnswers || {},

@@ -243,8 +243,8 @@ router.post(
  * @openapi
  * /v1/admin/challenges/{challengeId}/preview:
  *   post:
- *     summary: Preview challenge outcomes by store type
- *     description: Runs fresh, synthetic Week 0 simulations in memory for active store types without creating decisions, jobs, ledgers, notifications, or student feedback. Requires org:admin role.
+ *     summary: Preview challenge outcomes for the classroom
+ *     description: Runs fresh, synthetic Week 0 simulations in memory for the classroom without creating decisions, jobs, ledgers, notifications, or student feedback. Requires org:admin role.
  *     tags:
  *       - Challenges
  *     security:
@@ -264,13 +264,11 @@ router.post(
  *             properties:
  *               targets:
  *                 type: array
- *                 description: Optional failed cases to retry. Omit to run every applicable case for every active store type.
+ *                 description: Optional failed cases to retry. Omit to run every applicable case for the classroom.
  *                 items:
  *                   type: object
- *                   required: [profileTypeId, case]
+ *                   required: [case]
  *                   properties:
- *                     profileTypeId:
- *                       type: string
  *                     case:
  *                       type: string
  *                       enum: [baseline, absence_penalty]

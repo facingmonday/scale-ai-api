@@ -4,7 +4,6 @@ const Challenge = require("../challenge.model");
 const Outcome = require("../../outcome/outcome.model");
 const VariableDefinition = require("../../variableDefinition/variableDefinition.model");
 const VariableValue = require("../../variableDefinition/variableValue.model");
-const ProfileType = require("../../profileType/profileType.model");
 const MetricDefinition = require("../../metricDefinition/metricDefinition.model");
 const ai = require("./challengeAiService");
 const { suggestSchedule, parseSchedule } = require("./challengeWizardSchedule");
@@ -165,15 +164,11 @@ const variableFields = (v) => ({
 
 async function buildContext({ classroom, classroomId, organizationId }) {
   const scope = { classroomId, organization: organizationId };
-  const [challenges, profiles, metrics, definitions] = await Promise.all([
+  const [challenges, metrics, definitions] = await Promise.all([
     Challenge.find({ ...scope, week: { $ne: 0 } })
       .sort({ week: -1, createdDate: -1 })
       .limit(10)
       .select("title description week")
-      .lean(),
-    ProfileType.find({ ...scope, isActive: true })
-      .limit(40)
-      .select("label description startingBalance initialStartupCost")
       .lean(),
     MetricDefinition.find({ ...scope, isActive: true })
       .limit(60)
@@ -184,7 +179,7 @@ async function buildContext({ classroom, classroomId, organizationId }) {
       .lean(),
   ]);
   const ids = challenges.map((c) => c._id);
-  const [variables, outcomes, profileValues] = await Promise.all([
+  const [variables, outcomes] = await Promise.all([
     VariableDefinition.find({
       ...scope,
       isActive: true,
@@ -195,14 +190,6 @@ async function buildContext({ classroom, classroomId, organizationId }) {
       .lean(),
     Outcome.find({ ...scope, challengeId: { $in: ids } })
       .select("challengeId notes hiddenNotes")
-      .lean(),
-    VariableValue.find({
-      ...scope,
-      appliesTo: "profileType",
-      ownerId: { $in: profiles.map((p) => p._id) },
-    })
-      .limit(1000)
-      .select("ownerId variableKey value")
       .lean(),
   ]);
   const context = {
@@ -232,15 +219,7 @@ async function buildContext({ classroom, classroomId, organizationId }) {
           : null,
       };
     }),
-    profiles: profiles.map((p) => ({
-      label: clip(p.label, 300),
-      description: clip(p.description, 3000),
-      startingBalance: p.startingBalance,
-      initialStartupCost: p.initialStartupCost,
-      variables: profileValues
-        .filter((v) => String(v.ownerId) === String(p._id))
-        .map((v) => ({ key: v.variableKey, value: v.value })),
-    })),
+    economics: require("../../classroomTemplate/economics").sharedProfile(classroom),
     metrics: metrics.map((m) => ({
       key: m.key,
       label: clip(m.label, 300),
@@ -306,7 +285,7 @@ async function suggestions(args, input, signal) {
     variable:
       "CURRENT TASK: Suggest three alternatives for ONE NEW STUDENT DECISION for the selected challenge. Each candidate is a single question, not a set. Make it complementary to accepted variables and existing classroom decision definitions. Never repeat an accepted question. Put the full question in label and 1–2 sentences about its tradeoffs in description. It must affect supported calculations or evaluation. Supply valid options, ranges and a default matching the data type; sliders and knobs need min < max. Set required true. Return only variable fields, not scenario text or outcomes.",
     outcome:
-      "CURRENT TASK: Suggest three alternative OUTCOME PAIRS for the selected challenge and accepted variables. Choose one realized external event per candidate: describe what actually happened in the past tense, not unresolved forecasts, probability branches, expected-profit exercises, or instructions to students. For each pair, notes describes ONLY shared world facts in 1–3 short prose paragraphs (60–100 words total); never assert any student’s preparation, purchases, sales, stockouts, profits, or losses. Use conditional language for student-dependent consequences. Write without headings, lists or markdown; students see it when results are released. hiddenNotes is OPTIONAL instructor-only directional guidance: use an empty string when the event needs no additional guidance; otherwise write 1–3 brief plain-language sentences, at most 60 words. Ground it in this challenge's realized event and the available profile types in context.profiles, using their labels, descriptions and preset attributes to identify relevant differences. Explain only the likely direction of an effect, such as which types may benefit or face difficulties. For example, if the event is rain and the configured profiles include outdoor venues and indoor stores, rain may reduce demand at outdoor venues while shifting customers toward indoor stores. Do not invent profile types or attributes, assume this example applies to every challenge, or guarantee individual results. With no relevant profile differences, keep guidance general or empty. Do not provide a calculation method, equations, percentages, numeric modifiers, variable-by-variable instructions, accounting rules, cost formulas, or replacement limits. Do not require an effect for every accepted decision. Classroom settings already control calculations; do not copy those settings or historical calculation instructions into either outcome field. Return only notes and hiddenNotes per pair.",
+      "CURRENT TASK: Suggest three alternative OUTCOME PAIRS for the selected challenge and accepted variables. Choose one realized external event per candidate: describe what actually happened in the past tense, not unresolved forecasts, probability branches, expected-profit exercises, or instructions to students. For each pair, notes describes ONLY shared world facts in 1–3 short prose paragraphs (60–100 words total); never assert any student’s preparation, purchases, sales, stockouts, profits, or losses. Use conditional language for student-dependent consequences. Write without headings, lists or markdown; students see it when results are released. hiddenNotes is OPTIONAL instructor-only directional guidance: use an empty string when the event needs no additional guidance; otherwise write 1–3 brief plain-language sentences, at most 60 words. Ground it in shared classroom conditions. Discuss differences only in terms of student decisions. Do not provide a calculation method, equations, percentages, numeric modifiers, variable-by-variable instructions, accounting rules, cost formulas, or replacement limits. Do not require an effect for every accepted decision. Classroom settings already control calculations; do not copy those settings or historical calculation instructions into either outcome field. Return only notes and hiddenNotes per pair.",
   };
   const schemas = {
     challenge: {
@@ -327,7 +306,7 @@ async function suggestions(args, input, signal) {
         hiddenNotes: {
           type: "string",
           description:
-            "Optional brief qualitative guidance about this event and the configured profile types; empty string when unnecessary. Classroom settings own calculation rules.",
+            "Optional brief qualitative guidance about this event and the shared classroom assumptions; empty string when unnecessary. Classroom settings own calculation rules.",
         },
       },
     },
@@ -346,7 +325,7 @@ async function suggestions(args, input, signal) {
               "Use only this classroom's simulation capabilities. Build on its challenge sequence without copying previous scenarios or rejected alternatives. With no history, propose an introductory challenge grounded in the classroom configuration.",
               "Each challenge teaches one primary lesson with meaningful tradeoffs, rather than a predetermined correct answer. Write student-facing prose without markdown.",
               "Shared outcomes must not prescribe completed individual results. Forecasts are planning inputs, never realized demand. Classroom settings are authoritative for calculation methods, costs, capacity limits and metrics. Keep scenarios and decisions compatible with those capabilities, but do not restate or replace calculation rules in outcome guidance.",
-              "Challenge-specific variables are optional. When none are accepted, base outcomes on the selected challenge, configured profile types and existing classroom decision definitions. Do not invent additional questions or assume that an unaccepted suggestion was submitted by students.",
+              "Challenge-specific variables are optional. When none are accepted, base outcomes on the selected challenge, shared classroom assumptions and existing classroom decision definitions. Do not invent additional questions or assume that an unaccepted suggestion was submitted by students.",
               stepInstructions[request.step],
             ].join("\n"),
           },

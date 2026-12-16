@@ -9,7 +9,6 @@ const CLASSROOM_REDIRECT_TABS = new Set([
   "definitions",
   "variableDefinitions",
   "metricDefinitions",
-  "profileTypes",
   "admin",
 ]);
 
@@ -24,7 +23,6 @@ const CLASSROOM_TAB_LABELS: Record<string, string> = {
   definitions: "definitions",
   variableDefinitions: "definitions",
   metricDefinitions: "definitions",
-  profileTypes: "profile types",
   admin: "preferences",
 };
 

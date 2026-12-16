@@ -121,7 +121,7 @@ const VariableDefinitions: React.FC<Props> = ({ classroomId: classroomIdProp }) 
         <div>
           <h2 className="heading-lg">Variable Definitions</h2>
           <p className="text-text-muted">
-            Manage variable definitions for challenges, profiles, and decisions.
+            Manage variable definitions for challenges, outcomes, and decisions.
           </p>
         </div>
 
@@ -151,8 +151,7 @@ const VariableDefinitions: React.FC<Props> = ({ classroomId: classroomIdProp }) 
             }
           >
             <option value="">All</option>
-            <option value="profile">Profile</option>
-            <option value="profileType">Profile Type</option>
+
             <option value="challenge">Challenge</option>
             <option value="decision">Decision</option>
             <option value="outcome">Outcome</option>
@@ -287,7 +286,7 @@ const VariableDefinitions: React.FC<Props> = ({ classroomId: classroomIdProp }) 
             ? This will:
           </p>
           <ul className="list-disc list-inside text-text-muted ml-4">
-            <li>Remove it from all challenges, profiles, and decisions</li>
+            <li>Remove it from all challenges, outcomes, and decisions</li>
             <li>Delete all associated data</li>
             <li>Permanently delete the variable definition</li>
           </ul>

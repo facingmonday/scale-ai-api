@@ -49,29 +49,13 @@ const mergePreviewResult = (
   incoming: ChallengePreviewResponse,
 ): ChallengePreviewResponse => {
   if (!current) return incoming;
-  const mergedProfileTypes = [...current.profileTypes];
-
-  for (const nextProfileType of incoming.profileTypes) {
-    const profileIndex = mergedProfileTypes.findIndex(
-      (item) => item.profileType.id === nextProfileType.profileType.id,
-    );
-    if (profileIndex < 0) {
-      mergedProfileTypes.push(nextProfileType);
-      continue;
-    }
-    const cases = [...mergedProfileTypes[profileIndex].cases];
-    for (const nextCase of nextProfileType.cases) {
+  const cases = [...current.cases];
+  for (const nextCase of incoming.cases) {
       const caseIndex = cases.findIndex((item) => item.case === nextCase.case);
       if (caseIndex < 0) cases.push(nextCase);
       else cases[caseIndex] = nextCase;
     }
-    mergedProfileTypes[profileIndex] = {
-      ...nextProfileType,
-      cases,
-    };
-  }
-
-  const allCases = mergedProfileTypes.flatMap((item) => item.cases);
+  const allCases = cases;
   const completedCases = allCases.filter(
     (item) => item.status === "completed",
   ).length;
@@ -80,7 +64,7 @@ const mergePreviewResult = (
     ...current,
     ...incoming,
     status: failedCases > 0 ? "partial" : "completed",
-    profileTypes: mergedProfileTypes,
+    cases,
     completedCases,
     failedCases,
   };

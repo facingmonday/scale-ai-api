@@ -7,7 +7,6 @@ const Challenge = require("../../challenge/challenge.model");
 const Decision = require("../../decision/decision.model");
 const Ledger = require("../../ledger/ledger.model");
 const Profile = require("../../profile/profile.model");
-const ProfileType = require("../../profileType/profileType.model");
 const Outcome = require("../../outcome/outcome.model");
 const Definition = require("../../variableDefinition/variableDefinition.model");
 const Variable = require("../../variableDefinition/variableValue.model");
@@ -281,30 +280,10 @@ function createTools(scope) {
     },
     async get_my_profile() {
       const profile = await Profile.findOne(own)
-        .select("shopName shopDescription shopLocation profileType")
+        .select("shopName storeDescription imageUrl")
         .lean();
       if (!profile) return envelope({ profile: null });
-      const [type, defs] = await Promise.all([
-        profile.profileType
-          ? ProfileType.findOne({ ...filter, _id: profile.profileType })
-              .select("key label")
-              .lean()
-          : null,
-        definitions(null, ["profile", "profileType"]),
-      ]);
-      return envelope({
-        profile: {
-          shopName: profile.shopName,
-          shopDescription: profile.shopDescription,
-          shopLocation: profile.shopLocation,
-          profileType: type ? { key: type.key, label: type.label } : null,
-          variables: await values("profile", profile._id, defs),
-          profileTypeVariables: type
-            ? await values("profileType", type._id, defs)
-            : {},
-          variableDefinitions: defs.map(safeDefinition),
-        },
-      });
+      return envelope({profile});
     },
     async get_my_decisions(args) {
       const { challenges } = await visibleRecords(scope);
@@ -326,7 +305,7 @@ function createTools(scope) {
               .lean(),
             definitions(
               challenge._id,
-              ["challenge", "decision", "profile", "profileType", "outcome"],
+              ["challenge", "decision", "profile", "outcome"],
               true,
             ),
             metricDefinitions(),
@@ -347,7 +326,7 @@ function createTools(scope) {
                 profileVariables: pickValues(
                   raw.profileVariables,
                   defs.filter((d) =>
-                    ["profile", "profileType"].includes(d.appliesTo),
+                    ["profile"].includes(d.appliesTo),
                   ),
                 ),
                 challengeVariables: pickValues(

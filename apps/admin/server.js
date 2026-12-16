@@ -22,7 +22,6 @@ const Member = require("../../services/members/member.model");
 const Classroom = require("../../services/classroom/classroom.model");
 const Enrollment = require("../../services/enrollment/enrollment.model");
 const ClassroomTemplate = require("../../services/classroomTemplate/classroomTemplate.model");
-const ProfileType = require("../../services/profileType/profileType.model");
 const Profile = require("../../services/profile/profile.model");
 const Challenge = require("../../services/challenge/challenge.model");
 const Outcome = require("../../services/outcome/outcome.model");
@@ -217,7 +216,7 @@ async function createLocalOnlyStudents({ organizationDoc, count, seedPrefix }) {
     .lean();
 }
 
-async function generateScenarioOutcomeViaAI({ organizationName, classroomName, classroomDescription, storeTypeLabels }) {
+async function generateScenarioOutcomeViaAI({ organizationName, classroomName, classroomDescription }) {
   if (!process.env.OPENAI_API_KEY) {
     throw new Error("OPENAI_API_KEY is not set");
   }
@@ -247,9 +246,8 @@ async function generateScenarioOutcomeViaAI({ organizationName, classroomName, c
     organizationName,
     classroomName,
     classroomDescription,
-    profileTypes: storeTypeLabels,
     styleGuide: {
-      scope: "GLOBAL campus-wide challenge (not specific to a single profile type)",
+      scope: "GLOBAL campus-wide challenge",
       include: [
         "Weather conditions",
         "A fictional campus event (sports game, career fair, orientation, concert, etc.)",
@@ -311,10 +309,10 @@ async function autoCreateSubmissionsForUsersAI({ challengeId, classroomId, organ
   const members = await Member.find({ _id: { $in: uniqueUserIds } }).select("_id clerkUserId").lean();
   const clerkByMemberId = new Map(members.map((m) => [toObjectIdString(m._id), m.clerkUserId]));
 
-  const profiles = await Profile.find({ classroomId, userId: { $in: uniqueUserIds } }).select("userId profileType").lean();
+  const profiles = await Profile.find({ classroomId, userId: { $in: uniqueUserIds } }).select("userId").lean();
   const storeByUserId = new Map(profiles.map((s) => [toObjectIdString(s.userId), s]));
 
-  const usersByStoreTypeId = new Map();
+  const users = [];
   let missingStore = 0;
   for (const uid of uniqueUserIds) {
     const profile = storeByUserId.get(uid);
@@ -322,42 +320,25 @@ async function autoCreateSubmissionsForUsersAI({ challengeId, classroomId, organ
       missingStore += 1;
       continue;
     }
-    const storeTypeId = profile.profileType?.toString?.() || String(profile.profileType);
-    if (!usersByStoreTypeId.has(storeTypeId)) usersByStoreTypeId.set(storeTypeId, []);
-    usersByStoreTypeId.get(storeTypeId).push({
+    users.push({
       userId: uid,
       clerkUserId: clerkByMemberId.get(uid) || clerkUserId,
     });
   }
 
-  const storeTypeIds = Array.from(usersByStoreTypeId.keys());
-  const storeTypeDocs = await ProfileType.find({ _id: { $in: storeTypeIds }, organization: organizationId, isActive: true });
-  await Promise.all(storeTypeDocs.map((st) => st._loadVariables()));
-  const storeTypeById = new Map(storeTypeDocs.map((st) => [toObjectIdString(st._id), st]));
-
-  const varsByStoreTypeId = new Map();
-  for (const storeTypeId of storeTypeIds) {
-    const storeTypeDoc = storeTypeById.get(toObjectIdString(storeTypeId));
-    if (!storeTypeDoc) throw new Error(`ProfileType not found: ${storeTypeId}`);
-    const vars = await Decision.generateSubmissionVariablesForStoreType({
+  const vars = await Decision.generateClassroomDecision({
       classroomId,
-      storeTypeKey: storeTypeDoc.key,
-      storeTypeVariables: storeTypeDoc.variables || {},
       challenge: hydratedScenario,
       organizationId,
       clerkUserId,
       model,
       absentPunishmentLevel: null,
     });
-    varsByStoreTypeId.set(storeTypeId, vars);
-  }
 
   let created = 0;
   let existing = 0;
   const errors = [];
 
-  for (const [storeTypeId, users] of usersByStoreTypeId) {
-    const vars = varsByStoreTypeId.get(storeTypeId);
     for (const u of users) {
       try {
         await Decision.createSubmission(classroomId, challengeId, u.userId, vars, organizationId, u.clerkUserId, {
@@ -376,7 +357,6 @@ async function autoCreateSubmissionsForUsersAI({ challengeId, classroomId, organ
         }
       }
     }
-  }
 
   return { skipped: false, created, existing, missingStore, errors };
 }
@@ -674,36 +654,22 @@ app.post("/api/simulation/run", async (req, res) => {
       sendLog(`Found ${students.length} existing students enrolled in classroom.`);
     }
 
-    const profileTypes = await ProfileType.getStoreTypesByClassroom(classroom._id, organizationDoc._id);
-    if (!profileTypes.length) {
-      throw new Error("No ProfileTypes exist for this classroom.");
-    }
-
     if (shouldCreateStudents) {
       sendLog("Seeding stores and week 0 ledgers...");
       for (let i = 0; i < students.length; i++) {
         const s = students[i];
-        const st = profileTypes[i % profileTypes.length];
         const store = await Profile.createStore(
           classroom._id,
           s._id,
           {
             shopName: `Sim Pizza ${toSafeSlugPart(organizationDoc.name) || "org"}-${i + 1}`,
             storeDescription: "Auto-created by simulation panel.",
-            storeLocation: "Campus Town",
             studentId: `student_${String(i + 1).padStart(3, "0")}`,
-            profileType: st._id,
-            variables: {},
           },
           organizationDoc._id,
           actingAdmin.clerkUserId
         );
 
-        const hasInitial = await LedgerEntry.findOne({ classroomId: classroom._id, userId: s._id, challengeId: null }).select("_id").lean();
-        if (!hasInitial && store) {
-          const profileId = store._id || store.id;
-          await Profile.seedInitialLedgerEntry(profileId, classroom._id, s._id, organizationDoc._id, actingAdmin.clerkUserId);
-        }
       }
     }
 
@@ -718,7 +684,6 @@ app.post("/api/simulation/run", async (req, res) => {
         organizationName: organizationDoc.name,
         classroomName: classroom.name,
         classroomDescription: classroom.description || "",
-        storeTypeLabels: profileTypes.map((st) => st.label || st.key).filter(Boolean),
       });
       challengeTitle = aiGen.title;
       challengeDescription = aiGen.description;

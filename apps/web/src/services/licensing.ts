@@ -45,6 +45,8 @@ async function getClassroomSummary(
 async function importRoster(
   classroomId: string,
   data: {
+    digest?: string;
+    blackboard?: Array<Record<string,string>>;
     csv?: string;
     rows?: Array<Record<string, string>>;
   },
@@ -206,6 +208,10 @@ const licensingService = {
   getSeatPools,
   getClassroomSummary,
   importRoster,
+  async previewRoster(classroomId:string,data:Record<string,Record<string,string>[]>){
+   const response=await axios.post(`${API_HOST}/${API_VERSION}/licensing/classrooms/${classroomId}/roster-import/preview`,data,{headers:await TokenHandler.getHeaders()});
+   return response.data.data;
+  },
   getRosterSeats,
   clearRoster,
   removeRosterSeat,

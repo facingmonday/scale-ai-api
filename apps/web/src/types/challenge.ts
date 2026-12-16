@@ -5,15 +5,10 @@ import type { LedgerEntry } from "./ledger";
 import type { SubmissionPopulatedUser } from "./decision";
 import type { Profile } from "./profile";
 
-/**
- * Backend uses a profile-type key (e.g. "indoor", "outdoor", "food_truck") for stats grouping.
- */
-export type StoreTypeKey = string;
 
 export type ChallengePreviewCaseKind = "baseline" | "absence_penalty";
 
 export interface ChallengePreviewTarget {
-  profileTypeId: string;
   case: ChallengePreviewCaseKind;
 }
 
@@ -27,7 +22,6 @@ export interface ChallengePreviewValue {
 }
 
 export interface ChallengePreviewCase {
-  profileTypeId: string;
   case: ChallengePreviewCaseKind;
   status: "completed" | "failed";
   inputs: {
@@ -69,15 +63,7 @@ export interface ChallengePreviewResponse {
     sortOrder?: number;
     isActive?: boolean;
   }>;
-  profileTypes: Array<{
-    profileType: {
-      id: string;
-      key: string;
-      label: string;
-      description: string;
-    };
-    cases: ChallengePreviewCase[];
-  }>;
+  cases: ChallengePreviewCase[];
   completedCases: number;
   failedCases: number;
 }
@@ -91,15 +77,6 @@ export interface TeacherDebrief {
   commonMistakes?: string[];
   discussionQuestions?: string[];
   suggestedInterventions?: string[];
-  profileTypeSummaries?: Array<{
-    key: string;
-    label: string;
-    participantCount: number;
-    summary: string;
-    strengths: string[];
-    risks: string[];
-    recommendedFocus: string[];
-  }>;
   status: "pending" | "processing" | "completed" | "failed";
   generatedAt?: string | null;
   attempts?: number;
@@ -210,21 +187,20 @@ export interface StatsSubmission {
 }
 
 /**
- * Dynamic metric totals/averages for profile type stats.
+ * Dynamic metric totals/averages for classroom stats.
  * Keys correspond to MetricDefinition.key entries with dataType "number".
  */
-export type StoreTypeMetricTotals = Record<string, number>;
+export type ClassroomMetricTotals = Record<string, number>;
 
 /**
- * Winner/loser entry in profile type stats
+ * Winner/loser entry in classroom stats
  */
-export interface StoreTypeWinnerLoser {
+export interface ClassroomWinnerLoser {
   decisionId: string;
   userId: SubmissionPopulatedUser;
   profile: {
     _id: string;
     shopName: string;
-    profileType: StoreTypeKey;
   };
   metrics: Record<string, number>;
   primaryMetricKey: string;
@@ -232,15 +208,17 @@ export interface StoreTypeWinnerLoser {
 }
 
 /**
- * Statistics for a specific profile type
+ * Statistics for a specific classroom
  */
-export interface StoreTypeStat {
-  profileType: StoreTypeKey;
+export interface ClassroomStat {
+  medians: ClassroomMetricTotals;
+  minimums: ClassroomMetricTotals;
+  maximums: ClassroomMetricTotals;
   count: number;
-  totals: StoreTypeMetricTotals;
-  averages: StoreTypeMetricTotals;
-  winners: StoreTypeWinnerLoser[];
-  losers: StoreTypeWinnerLoser[];
+  totals: ClassroomMetricTotals;
+  averages: ClassroomMetricTotals;
+  winners: ClassroomWinnerLoser[];
+  losers: ClassroomWinnerLoser[];
 }
 
 /**
@@ -259,8 +237,8 @@ export interface MissingSubmissionUser {
  * Challenge statistics object
  */
 export interface ScenarioStats {
+  classroomStats: ClassroomStat;
   decisions: StatsSubmission[];
-  storeTypeStats: Record<StoreTypeKey, StoreTypeStat>;
   metricDefinitions?: import("./metric").MetricDefinition[];
   totalEnrolled: number;
   submittedCount: number;

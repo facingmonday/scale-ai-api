@@ -457,47 +457,48 @@ async function enqueuePending(challengeId) {
 }
 
 async function recoverDispatch() {
-  const replacementJobs = await SimulationJob.find({
-    purpose: "replacement",
-    dryRun: false,
-    $or: [
-      { status: { $in: ["pending", "running"] } },
-      { dispatchReserved: true },
-    ],
-  }).select("_id");
+  const {
+    dispatchRecoveryFilter,
+    RECOVERY_QUERY_MAX_TIME_MS,
+  } = require("./recoveryQueries");
+  let firstError;
+  const replacementJobs = await SimulationJob.find(
+    dispatchRecoveryFilter({ replacement: true }),
+  ).select("_id").lean().maxTimeMS(RECOVERY_QUERY_MAX_TIME_MS);
   for (const job of replacementJobs) {
     try {
       await enqueueReplacementJob(job._id);
     } catch (error) {
-      if (error.statusCode !== 409)
+      if (error.statusCode !== 409) {
+        firstError ||= error;
         console.error(
           "Replacement dispatch recovery failed:",
           job._id,
           error.message,
         );
+      }
     }
   }
-  const ids = await SimulationJob.distinct("challengeId", {
-    dryRun: false,
-    purpose: { $ne: "replacement" },
-    simulationMode: { $in: ["direct", "batch"] },
-    $or: [
-      { status: { $in: ["pending", "running"] } },
-      { dispatchReserved: true },
-    ],
-  });
+  const ids = await SimulationJob.distinct(
+    "challengeId",
+    dispatchRecoveryFilter(),
+  ).maxTimeMS(RECOVERY_QUERY_MAX_TIME_MS);
   for (const id of ids) {
     try {
       await enqueuePending(id);
     } catch (error) {
-      if (error.statusCode !== 409)
+      if (error.statusCode !== 409) {
+        firstError ||= error;
         console.error(
           "Simulation dispatch recovery failed:",
           id,
           error.message,
         );
+      }
     }
   }
+  // Preserve per-item recovery, but let the scheduler back off if any failed.
+  if (firstError) throw firstError;
 }
 
 module.exports = {

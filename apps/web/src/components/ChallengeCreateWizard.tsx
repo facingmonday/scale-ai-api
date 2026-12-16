@@ -535,7 +535,7 @@ export default function ChallengeCreateWizard({
                   <p className="my-2 text-xs text-text-muted">
                     {field === "notes"
                       ? "Students can see this when results are released."
-                      : "Optional direction for how the event affects the available profile types. Classroom settings handle the calculations. Never shown directly to students."}
+                      : "Optional direction for how the event affects the classroom. Classroom settings handle the calculations. Never shown directly to students."}
                   </p>
                   <textarea
                     className="input w-full"

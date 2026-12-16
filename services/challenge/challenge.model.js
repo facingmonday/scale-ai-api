@@ -265,23 +265,6 @@ const scenarioSchema = new mongoose.Schema({
         commonMistakes: { type: [String], default: [] },
         discussionQuestions: { type: [String], default: [] },
         suggestedInterventions: { type: [String], default: [] },
-        profileTypeSummaries: {
-          type: [
-            new mongoose.Schema(
-              {
-                key: { type: String, default: "" },
-                label: { type: String, required: true },
-                participantCount: { type: Number, default: 0, min: 0 },
-                summary: { type: String, default: "" },
-                strengths: { type: [String], default: [] },
-                risks: { type: [String], default: [] },
-                recommendedFocus: { type: [String], default: [] },
-              },
-              { _id: false },
-            ),
-          ],
-          default: [],
-        },
         status: {
           type: String,
           enum: ["pending", "processing", "completed", "failed"],
@@ -1162,12 +1145,12 @@ async function queueScenarioPublishedEmails(challenge) {
 }
 
 /**
- * Get profile type statistics aggregated from dynamic ledger metrics
+ * Get classroom statistics aggregated from dynamic ledger metrics
  * @param {Array} submissionsWithStores - Array of decisions with profiles attached
  * @param {Array} metricDefinitions - Array of MetricDefinition documents for the classroom
- * @returns {Promise<Object>} Profile type statistics object
+ * @returns {Promise<Object>} Classroom statistics object
  */
-scenarioSchema.statics.getStoreTypeStats = async function (
+scenarioSchema.statics.getClassroomStats = async function (
   submissionsWithStores,
   metricDefinitions = [],
 ) {
@@ -1186,7 +1169,7 @@ scenarioSchema.statics.getStoreTypeStats = async function (
     return t;
   };
 
-  const storeTypeStats = submissionsWithStores.reduce((acc, decision) => {
+  const classroomStats = submissionsWithStores.reduce((acc, decision) => {
     const profile = decision.profile;
     const ledger = decision.ledgerEntryId;
 
@@ -1194,20 +1177,7 @@ scenarioSchema.statics.getStoreTypeStats = async function (
       return acc;
     }
 
-    const profileType = profile.profileType?.label;
-    if (!acc[profileType]) {
-      acc[profileType] = {
-        profileType: profileType,
-        count: 0,
-        totals: emptyTotals(),
-        averages: emptyTotals(),
-        winners: [],
-        losers: [],
-        decisions: [],
-      };
-    }
-
-    const stats = acc[profileType];
+    const stats = acc;
     stats.count += 1;
 
     const ledgerMetrics =
@@ -1235,7 +1205,6 @@ scenarioSchema.statics.getStoreTypeStats = async function (
         _id: profile._id,
         studentId: profile.studentId,
         shopName: profile.shopName,
-        profileType: profile.profileType,
       },
       ledger: {
         metrics: decisionMetrics,
@@ -1243,10 +1212,17 @@ scenarioSchema.statics.getStoreTypeStats = async function (
     });
 
     return acc;
-  }, {});
+  }, {count:0, totals:emptyTotals(), averages:emptyTotals(), medians:{}, minimums:{}, maximums:{}, decisions:[]});
 
-  Object.keys(storeTypeStats).forEach((profileType) => {
-    const stats = storeTypeStats[profileType];
+  const stats = classroomStats;
+  for (const {key} of numericDefs) {
+    const sorted = stats.decisions.map(row=>row.ledger.metrics[key]).sort((a,b)=>a-b);
+    if (!sorted.length) continue;
+    const mid = Math.floor(sorted.length/2);
+    stats.medians[key] = (sorted[mid] + sorted[Math.floor((sorted.length-1)/2)]) / 2;
+    stats.minimums[key] = sorted[0];
+    stats.maximums[key] = sorted.at(-1);
+  }
     const count = stats.count;
 
     numericDefs.forEach((md) => {
@@ -1297,9 +1273,8 @@ scenarioSchema.statics.getStoreTypeStats = async function (
     }
 
     delete stats.decisions;
-  });
 
-  return storeTypeStats;
+  return classroomStats;
 };
 
 /**
@@ -1319,7 +1294,7 @@ scenarioSchema.statics.getTotalEnrolled = async function (classroomId) {
  */
 scenarioSchema.statics.getSubmittedCount = async function (challengeId) {
   const Decision = require("../decision/decision.model");
-  return await Decision.countDocuments({ challengeId, studentSubmittedAt: { $type: "date" } });
+  return await Decision.countDocuments({ challengeId, ...require("../decision/completion").submittedQuery });
 };
 
 /**
@@ -1440,14 +1415,14 @@ scenarioSchema.statics.getStatsForScenario = async function (challengeId) {
     .sort({ sortOrder: 1, label: 1 })
     .lean();
 
-  const [storeTypeStats, { totalEnrolled, submittedCount, missingCount }] = await Promise.all([
-    this.getStoreTypeStats(submissionsWithStores, metricDefinitions),
+  const [classroomStats, { totalEnrolled, submittedCount, missingCount }] = await Promise.all([
+    this.getClassroomStats(submissionsWithStores, metricDefinitions),
     require("../decision/completion").participation(challenge, decisions),
   ]);
 
   return {
     metricDefinitions,
-    storeTypeStats: storeTypeStats,
+    classroomStats: classroomStats,
     totalEnrolled: totalEnrolled,
     submittedCount: submittedCount,
     missingCount: missingCount,

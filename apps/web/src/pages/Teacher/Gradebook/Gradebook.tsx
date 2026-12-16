@@ -6,14 +6,14 @@ import {
   dueKey,
   dueLabel,
 } from "../../../components/DueDate";
-import {
-  CompletionBadge,
-  completionLabels,
-} from "@/components/CompletionBadge";
+import { CompletionBadge } from "@/components/CompletionBadge";
+import { completionLabels } from "@/types/completion";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Dialog } from "primereact/dialog";
 import BasicLayout from "../../../components/Layouts/BasicLayout";
+import SubmissionHistory from "../../../components/SubmissionHistory";
+import BlackboardExport from "../../../components/BlackboardExport";
 import GradingDefaultSettings from "../../../components/GradingDefaultSettings";
 import { useAuth } from "../../../context/AuthContext";
 import gradebookService from "../../../services/gradebook";
@@ -45,6 +45,9 @@ const explanations: Record<string, string> = {
     "This challenge was created before grading was introduced and does not count toward totals.",
   NOT_OPEN: "This challenge has not opened yet.",
   STUDENT_SUBMISSION: "Student-submitted work earns full completion points.",
+  LEGACY_MANUAL: "Historical manual decision. Submission time was not recorded.",
+  LEGACY_UNKNOWN: "Credit preserved under the previous grading rules. Source and time unknown.",
+  NO_STUDENT_EVIDENCE: "A decision exists without a verified student submission.",
   LEGACY_STUDENT_SUBMISSION:
     "Legacy student submission; detailed provenance was not recorded.",
   OUTSIDE_ENROLLMENT:
@@ -221,12 +224,12 @@ function GradeDialog({
                 <CompletionBadge data={cell} />
               </dd>
               <dt>Decision source</dt>
-              <dd>{cell.generationMethod || "No submission"}</dd>
+              <dd>{cell.generationMethod || (cell.decisionId ? "Unknown" : "No decision")}</dd>
               <dt>Student submission time</dt>
               <dd>
                 {cell.studentSubmittedAt
                   ? new Date(cell.studentSubmittedAt).toLocaleString()
-                  : "No student submission"}
+                  : "Not recorded"}
               </dd>
               <dt>Counts in current grade</dt>
               <dd>{cell.includedInTotal ? "Yes" : "No"}</dd>
@@ -380,6 +383,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
   const [layout, setLayout] = useState<"gradebook" | "detailed">("gradebook");
   const [exporting, setExporting] = useState(false);
   const exportAbort = useRef<AbortController | null>(null);
+  const [historyTarget,setHistoryTarget]=useState<{name:string;title:string;userId:string;challengeId:string}>();
   const [selection, setSelection] = useState<{
     column: GradeColumn;
     row?: GradeRow;
@@ -490,6 +494,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
           </button>
         </div>
       </div>
+      {data&&<BlackboardExport key={classroomId} classroomId={classroomId} columns={data.columns}/>}
       <GradingDefaultSettings classroomId={classroomId} />
       <div className="card space-y-3">
         <div className="flex flex-wrap items-end gap-3">
@@ -748,6 +753,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
                             </span>
                           )}
                       </button>
+                      <button className="px-3 text-xs underline text-text-secondary" onClick={()=>setHistoryTarget({name:row.name,title:data.columns[index].title,userId:row.userId,challengeId:cell.challengeId})}>View submission history</button>
                     </td>
                   ))}
                   <td className="sticky right-32 z-10 bg-card p-4 font-medium tabular-nums shadow-[-1px_0_0_var(--color-border)]">
@@ -817,6 +823,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
         CSV exports include every matching student. When importing into a
         spreadsheet, set student identifiers to text to preserve leading zeros.
       </p>
+      {historyTarget&&<SubmissionHistory classroomId={classroomId} target={historyTarget} onClose={()=>setHistoryTarget(undefined)}/>}
       {selection && (
         <GradeDialog
           classroomId={classroomId}

@@ -14,7 +14,6 @@ type Props = {
   showAddButton?: boolean;
   defaultAppliesTo?:
   | "profile"
-  | "profileType"
   | "challenge"
   | "decision"
   | "outcome";

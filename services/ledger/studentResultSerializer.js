@@ -35,13 +35,13 @@ function labeledValues(values, definitions) {
 function deterministicCalculations(metrics) {
   const values = plainObject(metrics);
   const cashBefore = Number(values.cashBefore);
-  const netProfit = Number(values.netProfit);
+  const netCashChange = Number(values.netCashChange ?? values.netProfit);
   const cashAfter = Number(values.cashAfter);
   if (
     !Number.isFinite(cashBefore) ||
-    !Number.isFinite(netProfit) ||
+    !Number.isFinite(netCashChange) ||
     !Number.isFinite(cashAfter) ||
-    Math.abs(cashBefore + netProfit - cashAfter) > 0.01
+    Math.abs(cashBefore + netCashChange - cashAfter) > 0.01
   ) {
     return [];
   }
@@ -49,8 +49,8 @@ function deterministicCalculations(metrics) {
     {
       key: "cash_continuity",
       label: "Cash continuity",
-      expression: "Cash after = cash before + net profit",
-      values: { cashBefore, netProfit, cashAfter },
+      expression: "Cash after = cash before + net cash change",
+      values: { cashBefore, netCashChange, cashAfter },
     },
   ];
 }
@@ -62,7 +62,7 @@ function buildStudentResultExplanation(entryInput, options = {}) {
   const variableDefinitions = options.variableDefinitions || [];
   const variableDefinitionsByScope = {
     profile: variableDefinitions.filter((item) =>
-      ["profile", "profileType"].includes(item.appliesTo),
+      item.appliesTo === "profile",
     ),
     challenge: variableDefinitions.filter((item) => item.appliesTo === "challenge"),
     decision: variableDefinitions.filter((item) => item.appliesTo === "decision"),

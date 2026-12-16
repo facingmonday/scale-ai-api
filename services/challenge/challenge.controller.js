@@ -765,7 +765,7 @@ exports.unpublishScenario = async function (req, res) {
 };
 
 /**
- * Preview synthetic outcomes for every active store type without writing jobs,
+ * Preview synthetic outcomes for the shared classroom baseline without writing jobs,
  * decisions, ledger entries, notifications, or feedback.
  */
 exports.previewScenario = async function (req, res) {

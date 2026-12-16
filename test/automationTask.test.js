@@ -6,7 +6,6 @@ const Decision = require("../services/decision/decision.model");
 const LedgerEntry = require("../services/ledger/ledger.model");
 const Member = require("../services/members/member.model");
 const Profile = require("../services/profile/profile.model");
-const ProfileType = require("../services/profileType/profileType.model");
 const AutomationTask = require("../services/ai/automationTask.model");
 const AutomationTaskRun = require("../services/ai/automationTaskRun.model");
 const ClassroomReport = require("../services/ai/classroomReport.model");
@@ -67,7 +66,7 @@ async function runTest() {
   }
 
 
-  let classroom, challenge, decision, ledgerEntry, automationTask, automationTaskPerStudent, profile, profileType;
+  let classroom, challenge, decision, ledgerEntry, automationTask, automationTaskPerStudent, profile;
 
   try {
     // 1. Get or create a Member for ownership/referencing
@@ -114,18 +113,6 @@ async function runTest() {
     await challenge.save();
     console.log(`Created mock Challenge: ${challenge._id}`);
 
-    // Create mock ProfileType
-    profileType = new ProfileType({
-      classroomId: classroom._id,
-      key: "standard_retailer",
-      label: "Standard Retailer",
-      description: "A simple retailer profile",
-      organization: orgId,
-      createdBy: member.clerkUserId,
-      updatedBy: member.clerkUserId,
-    });
-    await profileType.save();
-    console.log(`Created mock ProfileType: ${profileType._id}`);
 
     // 4. Create mock Student Profile
     profile = new Profile({
@@ -134,8 +121,6 @@ async function runTest() {
       studentId: "student_123",
       shopName: "Test Shop",
       storeDescription: "A mock retailer store description",
-      storeLocation: "Urban",
-      profileType: profileType._id,
       organization: orgId,
       createdBy: member.clerkUserId,
       updatedBy: member.clerkUserId,
@@ -319,10 +304,6 @@ async function runTest() {
     if (profile) {
       await Profile.deleteOne({ _id: profile._id });
       console.log("Deleted Profile");
-    }
-    if (profileType) {
-      await ProfileType.deleteOne({ _id: profileType._id });
-      console.log("Deleted ProfileType");
     }
     if (decision) {
       await Decision.deleteOne({ _id: decision._id });

@@ -8,7 +8,6 @@ const LedgerEntry = require("../ledger/ledger.model");
 const MetricDefinition = require("../metricDefinition/metricDefinition.model");
 const Outcome = require("../outcome/outcome.model");
 const Profile = require("../profile/profile.model");
-const ProfileType = require("../profileType/profileType.model");
 const SimulationJob = require("../job/job.model");
 const VariableDefinition = require("../variableDefinition/variableDefinition.model");
 const challengePreviewService = require("../challenge/lib/challengePreviewService");
@@ -163,21 +162,12 @@ async function validateProfiles({ classroom, challenge, userIds }) {
     organization: classroom.organization,
     userId: { $in: userIds },
   })
-    .select("_id userId profileType")
+    .select("_id userId shopName storeDescription")
     .lean();
-  const profileTypeIds = profiles.map((profile) => profile.profileType).filter(Boolean);
-  const validTypes = await ProfileType.find({
-    _id: { $in: profileTypeIds },
-    classroomId: classroom._id,
-    organization: classroom.organization,
-  })
-    .select("_id")
-    .lean();
-  const validTypeIds = new Set(validTypes.map((item) => String(item._id)));
   const profileByUser = new Map(profiles.map((profile) => [String(profile.userId), profile]));
   const invalidUsers = userIds.filter((userId) => {
     const profile = profileByUser.get(String(userId));
-    return !profile || !profile.profileType || !validTypeIds.has(String(profile.profileType));
+    return !profile?.shopName?.trim() || !profile.storeDescription?.trim();
   });
 
   return check({
@@ -186,8 +176,8 @@ async function validateProfiles({ classroom, challenge, userIds }) {
     passed: invalidUsers.length === 0,
     title: "Participant profiles",
     message: invalidUsers.length === 0
-      ? `All ${userIds.length} submitted students have a valid profile and profile type.`
-      : `${invalidUsers.length} submitted student${invalidUsers.length === 1 ? " is" : "s are"} missing a valid profile or profile type.`,
+      ? `All ${userIds.length} submitted students have a valid store.`
+      : `${invalidUsers.length} submitted student${invalidUsers.length === 1 ? " is" : "s are"} missing a valid store.`,
     action: invalidUsers.length === 0
       ? null
       : { label: "Review Students", href: "/students" },
@@ -235,7 +225,7 @@ async function validateLedgers({ classroom, challenge, userIds, metricDefinition
 
   const hasCashBefore = metricDefinitions.some((definition) => definition.key === "cashBefore");
   const hasCashAfter = metricDefinitions.some((definition) => definition.key === "cashAfter");
-  const hasNetProfit = metricDefinitions.some((definition) => definition.key === "netProfit");
+  const hasCashChange = metricDefinitions.some((definition) => definition.key === "netCashChange");
   const seededNumericMetrics = metricDefinitions.filter(
     (definition) =>
       definition.dataType === "number" &&
@@ -247,8 +237,7 @@ async function validateLedgers({ classroom, challenge, userIds, metricDefinition
     organization: classroom.organization,
     userId: { $in: userIds },
   })
-    .select("_id userId profileType")
-    .populate("profileType", "startingBalance initialStartupCost")
+    .select("_id userId shopName storeDescription")
     .lean();
   const profileByUser = new Map(profiles.map((profile) => [String(profile.userId), profile]));
   const ledgers = await LedgerEntry.find({
@@ -286,13 +275,14 @@ async function validateLedgers({ classroom, challenge, userIds, metricDefinition
       );
     }
 
-    if (weekZeroValid && hasCashBefore && hasCashAfter && profile?.profileType) {
-      const expected = LedgerEntry.calculateOpeningCash(profile.profileType);
+    if (weekZeroValid && hasCashBefore && hasCashAfter && profile) {
+      const expected = LedgerEntry.calculateOpeningCash(classroom);
       const metrics = asPlainMap(weekZero.metrics);
       const before = finiteNumber(metrics.cashBefore);
       const after = finiteNumber(metrics.cashAfter);
       weekZeroValid = expected !== null && before !== null && after !== null &&
-        almostEqual(before, expected) && almostEqual(after, expected);
+        almostEqual(before, expected) && almostEqual(after, expected) &&
+        (!hasCashChange || finiteNumber(metrics.netCashChange) === 0);
     }
 
     if (!weekZeroValid) {
@@ -332,8 +322,8 @@ async function validateLedgers({ classroom, challenge, userIds, metricDefinition
         isBroken = true;
         break;
       }
-      if (hasNetProfit && ledger.challengeId) {
-        const netProfit = finiteNumber(metrics.netProfit);
+      if (hasCashChange && ledger.challengeId) {
+        const netProfit = finiteNumber(metrics.netCashChange);
         if (netProfit === null || !almostEqual(cashAfter, cashBefore + netProfit)) {
           isBroken = true;
           break;
@@ -450,15 +440,8 @@ async function evaluateClassroomReadiness({
           title: "Global outcome",
           action: { label: "Configure Outcome", href: `/challenges/${challenge._id}` },
         },
-        active_profile_types: {
-          title: "Active store types",
-          action: {
-            label: "Configure Store Types",
-            href: `/classroom/${classroom._id}?tab=profileTypes`,
-          },
-        },
-        profile_type_defaults: {
-          title: "Profile defaults",
+        operating_defaults: {
+          title: "Shared operating defaults",
           action: {
             label: "Configure Definitions",
             href: `/classroom/${classroom._id}?tab=definitions`,

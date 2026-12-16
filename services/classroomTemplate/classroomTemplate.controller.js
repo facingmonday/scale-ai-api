@@ -1,9 +1,32 @@
 const ClassroomTemplate = require("./classroomTemplate.model");
 const Classroom = require("../classroom/classroom.model");
-const ProfileType = require("../profileType/profileType.model");
 const VariableDefinition = require("../variableDefinition/variableDefinition.model");
-const VariableValue = require("../variableDefinition/variableValue.model");
 const MetricDefinition = require("../metricDefinition/metricDefinition.model");
+
+function setStartingCapital(payload, value) {
+  if (value === undefined) return true;
+  if (!Number.isFinite(value) || value < 0 || !Number.isSafeInteger(Math.round(value*100))) return false;
+  payload.startingCapital = require("../../lib/number-utils").round2(value);
+  return true;
+}
+
+exports.updateCapital = async (req,res) => {
+  const update = {};
+  if (req.body?.startingCapital === undefined || !setStartingCapital(update,req.body.startingCapital)) {
+    return res.status(400).json({error:"Invalid starting capital"});
+  }
+  try {
+    const template = await ClassroomTemplate.findOneAndUpdate(
+      {_id:req.params.templateId, organization:req.organization._id, isActive:true},
+      {$set:{"payload.startingCapital":update.startingCapital, updatedBy:req.clerkUser.id}},
+      {new:true}
+    );
+    if (!template) return res.status(404).json({error:"Template not found"});
+    return res.json({success:true,data:template});
+  } catch(error) {
+    return res.status(error.name==="CastError"?400:500).json({error:error.message});
+  }
+};
 
 async function buildTemplatePayloadFromClassroom({
   organizationId,
@@ -14,18 +37,7 @@ async function buildTemplatePayloadFromClassroom({
     _id: classroomId,
     organization: organizationId,
   })
-    .select("prompts")
-    .lean();
-
-  const profileTypes = await ProfileType.find({
-    organization: organizationId,
-    classroomId,
-    ...(includeInactive === "true" ? {} : { isActive: true }),
-  })
-    .select(
-      "key label description startingBalance initialStartupCost isActive"
-    )
-    .sort({ label: 1 })
+    .select("prompts startingCapital operatingDefaults cashRule")
     .lean();
 
   const defsQuery = {
@@ -38,7 +50,6 @@ async function buildTemplatePayloadFromClassroom({
     .lean();
 
   const defsByAppliesTo = {
-    profileType: [],
     profile: [],
     decision: [],
     challenge: [],
@@ -48,38 +59,8 @@ async function buildTemplatePayloadFromClassroom({
     if (defsByAppliesTo[d.appliesTo]) defsByAppliesTo[d.appliesTo].push(d);
   });
 
-  const storeTypeValuesByStoreTypeKey = {};
-  if (profileTypes.length > 0) {
-    const storeTypeIds = profileTypes.map((st) => st._id);
-    const values = await VariableValue.find({
-      organization: organizationId,
-      classroomId,
-      appliesTo: "profileType",
-      ownerId: { $in: storeTypeIds },
-    }).lean();
-
-    const keyByStoreTypeId = new Map();
-    profileTypes.forEach((st) => keyByStoreTypeId.set(String(st._id), st.key));
-
-    values.forEach((v) => {
-      const stKey = keyByStoreTypeId.get(String(v.ownerId));
-      if (!stKey) return;
-      if (!storeTypeValuesByStoreTypeKey[stKey]) {
-        storeTypeValuesByStoreTypeKey[stKey] = {};
-      }
-      storeTypeValuesByStoreTypeKey[stKey][v.variableKey] = v.value;
-    });
-
-    // ensure keys exist even if no values yet
-    profileTypes.forEach((st) => {
-      if (!storeTypeValuesByStoreTypeKey[st.key]) {
-        storeTypeValuesByStoreTypeKey[st.key] = {};
-      }
-    });
-  }
-
   const metricDefs = await MetricDefinition.find({
-    classroomId,
+    classroomId, organization: organizationId,
     ...(includeInactive === "true" ? {} : { isActive: true }),
   })
     .sort({ sortOrder: 1, label: 1 })
@@ -90,22 +71,10 @@ async function buildTemplatePayloadFromClassroom({
       Array.isArray(classDoc?.prompts) && classDoc.prompts.length > 0
         ? classDoc.prompts
         : ClassroomTemplate.getDefaultClassroomPrompts(),
-    profileTypes: profileTypes.map((st) => ({
-      key: st.key,
-      label: st.label,
-      description: st.description || "",
-      startingBalance:
-        st.startingBalance !== undefined && st.startingBalance !== null
-          ? Number(st.startingBalance)
-          : 0,
-      initialStartupCost:
-        st.initialStartupCost !== undefined && st.initialStartupCost !== null
-          ? Number(st.initialStartupCost)
-          : 0,
-      isActive: st.isActive !== false,
-    })),
+    startingCapital: classDoc.startingCapital,
+    cashRule: classDoc.cashRule,
+    operatingDefaults: classDoc.operatingDefaults || {},
     variableDefinitionsByAppliesTo: defsByAppliesTo,
-    storeTypeValuesByStoreTypeKey,
     metricDefinitions: metricDefs.map((md) => ({
       key: md.key,
       label: md.label,
@@ -138,14 +107,13 @@ function validateTemplateVariableDefinition(appliesTo, def) {
 
   const validAppliesTo = [
     "profile",
-    "profileType",
     "challenge",
     "decision",
     "outcome",
   ];
   if (!validAppliesTo.includes(appliesTo)) {
     throw new Error(
-      "appliesTo must be one of: profile, profileType, challenge, decision, outcome"
+      "appliesTo must be one of: profile, challenge, decision, outcome"
     );
   }
 
@@ -188,7 +156,7 @@ exports.listTemplates = async function (req, res) {
     if (includeInactive === "true") delete query.isActive;
 
     const templates = await ClassroomTemplate.find(query)
-      .select("_id key label description version isActive sourceTemplateId")
+      .select("_id key label description version isActive sourceTemplateId payload.startingCapital")
       .sort({ label: 1 });
 
     return res.json({ success: true, data: templates });
@@ -328,6 +296,9 @@ exports.createFromClassroom = async function (req, res) {
       classroomId,
       includeInactive,
     });
+    if (!setStartingCapital(payload, req.body?.startingCapital)) {
+      return res.status(400).json({error:"Invalid starting capital"});
+    }
 
     const template = new ClassroomTemplate({
       organization: organizationId,
@@ -407,6 +378,9 @@ exports.overwriteFromClassroom = async function (req, res) {
       classroomId,
       includeInactive,
     });
+    if (!setStartingCapital(template.payload, req.body?.startingCapital)) {
+      return res.status(400).json({error:"Invalid starting capital"});
+    }
     template.updatedBy = clerkUserId;
     await template.save();
 
@@ -455,6 +429,9 @@ exports.importFromClass = async function (req, res) {
       classroomId,
       includeInactive,
     });
+    if (!setStartingCapital(template.payload, req.body?.startingCapital)) {
+      return res.status(400).json({error:"Invalid starting capital"});
+    }
     template.updatedBy = clerkUserId;
     await template.save();
 

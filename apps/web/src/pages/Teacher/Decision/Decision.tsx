@@ -462,52 +462,9 @@ const SubmissionPage: React.FC = () => {
                             </p>
                           </div>
                         )}
-                        {profile.profileType && (
-                          <div>
-                            <p className="text-text-muted text-sm">
-                              Profile Type
-                            </p>
-                            <p className="text-text-primary">
-                              {typeof profile.profileType === "object"
-                                ? profile.profileType.label
-                                : profile.profileType}
-                            </p>
-                          </div>
-                        )}
                       </div>
                     </div>
-                    {/* {profile.storeLocation && (
-                      <div>
-                        <p className="text-text-muted text-sm">Location</p>
-                        <p className="text-text-primary">
-                          {profile.storeLocation}
-                        </p>
-                      </div>
-                    )} */}
-                    {/* {profile.storeDescription && (
-                    <div>
-                      <p className="text-text-muted text-sm">Description</p>
-                      <p className="text-text-primary text-sm">
-                        {profile.storeDescription}
-                      </p>
-                    </div>
-                  )} */}
-                    {/* Render dynamic profileType variables as badges */}
-                    {/* {profile?.profileType?.variables &&
-                      Object.entries(profile?.profileType?.variables ?? {}).map(
-                        ([key, value]) => (
-                          <span
-                            key={key}
-                            className="badge badge-muted mr-2 mb-2 inline-block"
-                            title={String(value)}
-                          >
-                            <span className="font-medium">{key}: </span>
-                            <span className="text-text-primary">
-                              {String(value)}
-                            </span>
-                          </span>
-                        )
-                      )} */}
+                    <p>{profile.storeDescription}</p>
                   </div>
                 </div>
               )}

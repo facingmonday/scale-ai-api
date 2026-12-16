@@ -323,8 +323,7 @@ const Classrooms = () => {
                     </div>
                     <div>
                       <p className="text-text-muted text-xs mt-1">
-                        Starting balances and startup costs are now configured
-                        on profile types.
+                        Starting capital is inherited from the classroom template.
                       </p>
                     </div>
                   </div>

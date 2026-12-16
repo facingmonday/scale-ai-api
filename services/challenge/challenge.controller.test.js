@@ -775,7 +775,7 @@ test("preview returns an in-memory targeted response from the preview service", 
     receivedInput = input;
     return {
       status: "partial",
-      profileTypes: [],
+      cases: [],
       completedCases: 1,
       failedCases: 1,
     };
@@ -787,7 +787,7 @@ test("preview returns an in-memory targeted response from the preview service", 
     {
       params: { challengeId: "challenge-id" },
       body: {
-        targets: [{ profileTypeId: "type-id", case: "baseline" }],
+        targets: [{ case: "baseline" }],
       },
       organization: { _id: "organization-id" },
       clerkUser: { id: "teacher-id" },
@@ -810,7 +810,7 @@ test("preview returns an in-memory targeted response from the preview service", 
   assert.deepEqual(receivedInput, {
     challengeId: "challenge-id",
     organizationId: "organization-id",
-    targets: [{ profileTypeId: "type-id", case: "baseline" }],
+    targets: [{ case: "baseline" }],
   });
 });
 
@@ -838,7 +838,7 @@ test("preview returns 502 when every synthetic case fails", async (t) => {
   });
   challengePreviewService.runChallengePreview = async () => ({
     status: "partial",
-    profileTypes: [],
+    cases: [],
     completedCases: 0,
     failedCases: 2,
   });

@@ -670,6 +670,7 @@ const Dashboard: React.FC = () => {
       <div className="page">
         <div className="container">
           <div className="mb-4">
+            <button className="btn-outline mb-3" onClick={()=>navigate("/classroom/"+activeClassroom._id+"?tab=setup")}>Semester Setup</button>
             <ClassroomReadinessPanel
               classroomId={activeClassroom._id}
               challengeId={activeScenarioId}

@@ -55,4 +55,32 @@ test("profile load returns the enrollment student ID before profile creation", a
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.data, null);
   assert.equal(res.body.memberStudentId, "S-FORM");
+  const req = {
+    user: member,
+    organization: org,
+    clerkUser: { id: "student" },
+    body: {
+      classroomId: classroom._id,
+      shopName: "Campus",
+      storeDescription: "Coffee",
+      startingCapital: 1,
+    },
+  };
+  await controller.createStore(req, res);
+  assert.equal(res.statusCode, 400);
+  delete req.body.startingCapital;
+  const Template = require("../classroomTemplate/classroomTemplate.model");
+  const template = await Template.ensureGlobalDefaultTemplate();
+  await template.applyToClassroom({
+    classroomId: classroom._id,
+    organizationId: org._id,
+    clerkUserId: "teacher",
+  });
+  await controller.createStore(req, res);
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.data.studentId, "S-FORM");
+  assert.equal(res.body.data.shopName, "Campus");
+  req.body = { classroomId: classroom._id, variables: { cashAfter: 999999 } };
+  await controller.updateStore(req, res);
+  assert.equal(res.statusCode, 400);
 });

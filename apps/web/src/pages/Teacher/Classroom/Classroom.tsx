@@ -23,30 +23,30 @@ import ClassroomStudentTransferDialog from "@/components/ClassroomStudentTransfe
 import RosterImportPanel from "@/components/RosterImportPanel";
 import VariableDefinitions from "../Settings/VariableDefinitions";
 import MetricDefinitions from "../Settings/MetricDefinitions";
-import ProfileTypes from "../Settings/ProfileTypes";
 import TeacherPreferencesPanel from "./TeacherPreferencesPanel";
 import LoadingOverlay from "../../../components/LoadingOverlay";
 import { AutomationTasksPanel } from "@/components/AutomationTasksPanel";
 
 
+import SemesterSetup from "@/components/SemesterSetup";
 type ClassroomTab =
+  | "setup"
   | "details"
   | "automation"
   | "prompts"
   | "classAccess"
   | "students"
   | "definitions"
-  | "profileTypes"
   | "preferences";
 
 const CLASSROOM_TABS: { key: ClassroomTab; label: string }[] = [
+  {key:"setup",label:"Semester Setup"},
   { key: "details", label: "Details" },
   { key: "automation", label: "Automation" },
   { key: "prompts", label: "Prompts" },
   { key: "classAccess", label: "Class Access" },
   { key: "students", label: "Students" },
   { key: "definitions", label: "Definitions" },
-  { key: "profileTypes", label: "Profile Types" },
   { key: "preferences", label: "Preferences" },
 ];
 
@@ -111,7 +111,6 @@ const TeacherClassroom: React.FC = () => {
     });
   };
 
-  const profileTypesReturnTo = `/classroom/${classroomId}?tab=profileTypes`;
 
   const [classroom, setClassroom] = useState<ClassroomWithVirtuals | null>(
     null
@@ -551,6 +550,7 @@ const TeacherClassroom: React.FC = () => {
             </div>
           ) : null}
 
+          {!isLoadingClassroom && !loadError && activeTab==="setup" && classroom && <SemesterSetup key={classroomId} classroom={classroom}/>}
           {!isLoadingClassroom && !loadError && activeTab === "details" && (
           <div className="flex flex-col sm:flex-row gap-4 w-full">
             <div className="card mb-4 sm:w-1/4">
@@ -594,12 +594,16 @@ const TeacherClassroom: React.FC = () => {
                     disabled={isSaving || isLoadingClassroom || !!loadError}
                   />
                 </div>
-                <div>
-                  <p className="text-text-muted text-xs">
-                    Starting balances and startup costs are now configured on
-                    profile types.
-                  </p>
-                </div>
+                <section className="mt-4">
+                  <h3 className="heading-md">Shared starting conditions</h3>
+                  <p className="my-2">Starting capital per store <strong>{classroom?.startingCapital?.toLocaleString("en-US",{style:"currency",currency:"USD"})}</strong></p>
+                  <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                    {Object.entries(classroom?.operatingDefaults ?? {}).map(([key,value]) =>
+                      <div key={key} className="flex justify-between gap-2 rounded-lg bg-ui-muted p-2">
+                        <dt className="capitalize">{key.replaceAll("-", " ")}</dt><dd>{String(value)}</dd>
+                      </div>)}
+                  </dl>
+                </section>
               </div>
             </div>
           </div>
@@ -630,8 +634,7 @@ const TeacherClassroom: React.FC = () => {
               </div>
             </div>
 
-            {automationEnabled && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-6 pt-4 border-t border-ui-border">
+              <div className="mt-6 max-w-sm">
                 {/* Timezone */}
                 <div>
                   <label className="label" htmlFor="timezone-picker">
@@ -652,6 +655,9 @@ const TeacherClassroom: React.FC = () => {
                   </select>
                 </div>
 
+              </div>
+            {automationEnabled && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mt-6 pt-4 border-t border-ui-border">
                 {/* Release Schedule */}
                 <div className="border border-ui-border rounded-lg p-4 bg-ui-bg-hover">
                   <h3 className="font-semibold text-sm mb-3 text-teal">Default Release Schedule</h3>
@@ -904,7 +910,7 @@ const TeacherClassroom: React.FC = () => {
               onSeatGranted={() => setRosterRefreshKey((k) => k + 1)}
               onStudentInvited={() => setRosterRefreshKey((k) => k + 1)}
             />
-            <RosterImportPanel
+            <RosterImportPanel key={classroomId} refreshKey={rosterRefreshKey}
               classroomId={classroomId}
               onImported={() => setRosterRefreshKey((k) => k + 1)}
             />
@@ -959,13 +965,6 @@ const TeacherClassroom: React.FC = () => {
           </div>
           )}
 
-          {!isLoadingClassroom && !loadError && activeTab === "profileTypes" && (
-            <ProfileTypes
-              showTitle={true}
-              classroomId={classroomId}
-              returnTo={profileTypesReturnTo}
-            />
-          )}
 
           {!isLoadingClassroom && !loadError && activeTab === "preferences" && (
           <div className="space-y-8">
@@ -984,9 +983,9 @@ const TeacherClassroom: React.FC = () => {
                 />
                 <ClassroomRestoreTemplateAction
                   classroomId={classroomId}
-                  disabled={isLoadingClassroom || !!loadError}
+                  disabled={isLoadingClassroom || !!loadError || classroom?.economicsLocked}
                 />
-                <ClassroomSaveAsTemplateAction
+                <ClassroomSaveAsTemplateAction initialCapital={classroom?.startingCapital}
                   classroomId={classroomId}
                   disabled={isLoadingClassroom || !!loadError}
                 />

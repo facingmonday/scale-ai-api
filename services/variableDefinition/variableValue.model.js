@@ -80,7 +80,7 @@ variableValueSchema.statics.findByOwnerAndKey = function (
 /**
  * Set or update a variable value
  * @param {string} classroomId - Classroom ID
- * @param {string} appliesTo - Scope ("profile", "challenge", "decision", "profileType")
+ * @param {string} appliesTo - Scope ("profile", "challenge", "decision")
  * @param {string} ownerId - Owning document ID
  * @param {string} variableKey - Variable key
  * @param {*} value - Variable value

@@ -1,6 +1,5 @@
 import type { BaseSchema } from "./base";
 import type { LedgerEntry } from "./ledger";
-import type { ProfileType } from "./profileType";
 
 /**
  * Profile model
@@ -14,9 +13,7 @@ export interface Profile extends BaseSchema {
    */
   studentId: string;
   shopName: string;
-  profileType: ProfileType;
   storeDescription?: string;
-  storeLocation?: string;
   variables?: Record<string, unknown>; // Object where keys match variable definition keys and values are the profile variable values
   /**
    * Optional: some endpoints include ledger entries inline for convenience.

@@ -138,7 +138,7 @@ const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
                 <option value="">
                   {isLoadingTemplates
                     ? "Loading templates..."
-                    : "No template"}
+                    : "Supply Chain 101 (default)"}
                 </option>
                 {classroomTemplates.map((t) => (
                   <option key={t._id} value={t._id}>
@@ -185,8 +185,7 @@ const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
             </div>
             <div>
               <p className="text-text-muted text-xs mt-1">
-                Starting balances and startup costs are now configured on
-                profile types.
+                Every store starts with {(classroomTemplates.find(t => selectedTemplateId ? t._id === selectedTemplateId : t.key === "default_supply_chain_101")?.payload?.startingCapital ?? 50000).toLocaleString("en-US",{style:"currency",currency:"USD"})}.
               </p>
             </div>
             <div>

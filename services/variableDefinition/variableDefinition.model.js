@@ -31,7 +31,7 @@ const baseSchema = require("../../lib/baseSchema");
  *           description: Description of the variable's function.
  *         appliesTo:
  *           type: string
- *           enum: [profile, profileType, challenge, decision, outcome]
+ *           enum: [profile, challenge, decision, outcome]
  *           description: Scope of application.
  *         dataType:
  *           type: string
@@ -90,7 +90,7 @@ const variableDefinitionSchema = new mongoose.Schema({
   },
   appliesTo: {
     type: String,
-    enum: ["profile", "profileType", "challenge", "decision", "outcome"],
+    enum: ["profile", "challenge", "decision", "outcome"],
     required: true,
     index: true,
   },
@@ -295,7 +295,7 @@ variableDefinitionSchema.statics.createDefinition = async function (
 /**
  * Get variable definitions for a specific scope
  * @param {string} classroomId - Class ID
- * @param {string} appliesTo - Scope ("profile", "challenge", "decision", "profileType")
+ * @param {string} appliesTo - Scope ("profile", "challenge", "decision")
  * @param {Object} options - Options (includeInactive)
  * @returns {Promise<Array>} Array of variable definitions
  */
@@ -362,7 +362,7 @@ variableDefinitionSchema.statics.getDefinitionsByClass = async function (
 /**
  * Validate values against definitions
  * @param {string} classroomId - Class ID (required for profile/challenge/decision)
- * @param {string} appliesTo - Scope ("profile", "challenge", "decision", "profileType")
+ * @param {string} appliesTo - Scope ("profile", "challenge", "decision")
  * @param {Object} valuesObject - Values to validate
  * @param {Object} options - Options (challengeId)
  * @returns {Promise<Object>} Validation result with errors array
@@ -480,7 +480,7 @@ variableDefinitionSchema.statics.validateValues = async function (
 /**
  * Apply default values to an object based on definitions
  * @param {string} classroomId - Class ID (required for profile/challenge/decision)
- * @param {string} appliesTo - Scope ("profile", "challenge", "decision", "profileType")
+ * @param {string} appliesTo - Scope ("profile", "challenge", "decision")
  * @param {Object} valuesObject - Values object to apply defaults to
  * @param {Object} options - Options (challengeId)
  * @returns {Promise<Object>} Values object with defaults applied
@@ -519,7 +519,7 @@ variableDefinitionSchema.statics.applyDefaults = async function (
  * are excluded from the calculation context.
  *
  * @param {string} classroomId - Classroom ID
- * @param {string} appliesTo - "profile", "profileType", "challenge", or "decision"
+ * @param {string} appliesTo - "profile", "challenge", or "decision"
  * @param {Object} variables - { [key]: value }
  * @param {Object} options - Options (challengeId)
  * @returns {Promise<Object>} Filtered variables (only keys with active definitions)
@@ -542,7 +542,6 @@ variableDefinitionSchema.statics.filterVariablesByActiveDefinitions =
 
 /**
  * Filter all variable collections for AI simulation context.
- * Profile variables are filtered by both "profile" and "profileType" (union of active keys).
  *
  * @param {string} classroomId - Classroom ID
  * @param {Object} ctx - { profileVariables, challengeVariables, decisionVariables, outcomeVariables }
@@ -557,18 +556,13 @@ variableDefinitionSchema.statics.filterVariablesForAIContext = async function (
   if (!classroomId) {
     return ctx;
   }
-  const [profileDefs, profileTypeDefs, challengeDefs, decisionDefs, outcomeDefs] =
+  const [challengeDefs, decisionDefs, outcomeDefs] =
     await Promise.all([
-      this.getDefinitionsForScope(classroomId, "profile"),
-      this.getDefinitionsForScope(classroomId, "profileType"),
       this.getDefinitionsForScope(classroomId, "challenge", options),
       this.getDefinitionsForScope(classroomId, "decision", options),
       this.getDefinitionsForScope(classroomId, "outcome", options),
     ]);
-  const profileActiveKeys = new Set([
-    ...profileDefs.map((d) => d.key),
-    ...profileTypeDefs.map((d) => d.key),
-  ]);
+
   const challengeActiveKeys = new Set(challengeDefs.map((d) => d.key));
   const decisionActiveKeys = new Set(decisionDefs.map((d) => d.key));
   const outcomeActiveKeys = new Set(outcomeDefs.map((d) => d.key));
@@ -583,7 +577,7 @@ variableDefinitionSchema.statics.filterVariablesForAIContext = async function (
   };
 
   return {
-    profileVariables: filterByKeys(ctx.profileVariables, profileActiveKeys),
+    profileVariables: ctx.profileVariables || {},
     challengeVariables: filterByKeys(ctx.challengeVariables, challengeActiveKeys),
     decisionVariables: filterByKeys(ctx.decisionVariables, decisionActiveKeys),
     outcomeVariables: filterByKeys(ctx.outcomeVariables, outcomeActiveKeys),

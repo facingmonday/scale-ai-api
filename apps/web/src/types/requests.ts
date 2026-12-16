@@ -12,13 +12,10 @@ export interface CreateClassroomRequest {
  */
 export interface CreateStoreRequest {
   classroomId: string;
-  studentId: string;
+  studentId?: string;
   shopName: string;
-  profileType: string;
-  storeDescription?: string;
-  storeLocation?: string;
+  storeDescription: string;
   imageUrl?: string;
-  variables?: Record<string, unknown>;
 }
 
 /**

@@ -11,7 +11,7 @@ const now = new Date("2026-09-15T12:00:00Z");
 const enrollment = (id, overrides = {}) => ({
   userId: { _id: id, firstName: `Student ${id}` }, joinedAt: new Date("2026-09-01"), ...overrides,
 });
-const profile = (userId) => ({ userId, shopName: "Shop", profileType: "type" });
+const profile = (userId) => ({ userId, shopName: "Shop", storeDescription: "Shop description" });
 const challenges = [1, 2, 3, 4, 5].map((day) => ({
   _id: String(day), title: `Challenge ${day}`, reviewAt: new Date(`2026-09-${10 + day}`),
 }));

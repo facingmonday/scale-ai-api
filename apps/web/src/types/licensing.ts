@@ -38,6 +38,7 @@ export interface SeatClaim {
 }
 
 export interface RosterSeat {
+  invitedAt?:string; enrolled?:boolean; storeCreated?:boolean; submitted?:boolean; lmsUsername?:string;
   _id: string;
   classroomId: string;
   email: string;

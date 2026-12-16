@@ -612,52 +612,148 @@ test("1,000 students × 100 challenges use bounded batches for totals and export
   t.diagnostic(
     `100k cells: page/ranking + full CSV took ${Math.round(performance.now() - start)}ms; ${reads} decision queries, ${bytes} CSV bytes.`,
   );
+  const { prepareBlackboard, download } = require("./blackboard");
+  const table = [
+    [
+      "Username",
+      "Student ID",
+      ...f.challenges.map(
+        (_, i) => "Q" + i + " [Total Pts: 5 Score] |" + (1000 + i),
+      ),
+    ],
+    ...f.students.map((_, i) => [
+      "user" + i,
+      String(i).padStart(6, "0"),
+      ...Array(100).fill(""),
+    ]),
+  ];
+  const mapping = f.challenges.map((c, i) => ({
+    challengeId: String(c._id),
+    column: i + 2,
+  }));
+  const begin = performance.now();
+  const preview = await prepareBlackboard(f, { table, mapping });
+  assert.equal(preview.matched, 1000);
+  assert.equal(preview.changes.length, 100000);
+  const repeated = await prepareBlackboard(f, { table, mapping });
+  const csv = download(table, repeated, preview.digest);
+  assert.match(csv, /"user0","000000","5","0"/);
+  assert.equal(reads, 41);
+  t.diagnostic(
+    "100k Blackboard cells preview and download took " +
+      Math.round(performance.now() - begin) +
+      "ms",
+  );
 });
 
 test("completion filters, teacher counts and both detailed exports agree even without a decision", async () => {
   const f = await fixture(4, 1);
   const challenge = f.challenges[0];
-  const scope = { classroomId: challenge.classroomId, organization: f.organizationId };
+  const scope = {
+    classroomId: challenge.classroomId,
+    organization: f.organizationId,
+  };
   const challengeId = challenge._id;
   const at = new Date("2020-12-01");
-  await Challenge.updateOne({ _id: challengeId }, { $set: { isLockedForStudents: true } });
-  await Enrollment.updateOne({ ...scope, userId: f.students[3]._id }, { $set: { joinedAt: new Date("2022-01-01") } });
+  await Challenge.updateOne(
+    { _id: challengeId },
+    { $set: { isLockedForStudents: true } },
+  );
+  await Enrollment.updateOne(
+    { ...scope, userId: f.students[3]._id },
+    { $set: { joinedAt: new Date("2022-01-01") } },
+  );
   await Decision.collection.insertMany([
-    { ...scope, challengeId, userId: f.students[0]._id, studentSubmittedAt: at, studentLastSubmittedAt: at, generation: { method: "MANUAL" } },
-    { ...scope, challengeId, userId: f.students[1]._id, submittedAt: at, generation: { method: "DEFAULTS" } },
+    {
+      ...scope,
+      challengeId,
+      userId: f.students[0]._id,
+      studentSubmittedAt: at,
+      studentLastSubmittedAt: at,
+      generation: { method: "MANUAL" },
+    },
+    {
+      ...scope,
+      challengeId,
+      userId: f.students[1]._id,
+      submittedAt: at,
+      generation: { method: "DEFAULTS" },
+    },
   ]);
   const { getSubmissions } = require("../decision/decision.controller");
   const search = async (filters = []) => {
     let response;
-    await getSubmissions({
-      organization: { _id: f.organizationId }, clerkUser: { id: f.actor },
-      body: { classroomId: f.classroomId, includeRoster: true, includeJobs: false,
-        filters: [{ field: "challengeId", operator: "eq", value: String(challengeId) }, ...filters] },
-    }, { status(code) { assert.equal(code, 200); return this; }, json(data) { response = data; } });
+    await getSubmissions(
+      {
+        organization: { _id: f.organizationId },
+        clerkUser: { id: f.actor },
+        body: {
+          classroomId: f.classroomId,
+          includeRoster: true,
+          includeJobs: false,
+          filters: [
+            {
+              field: "challengeId",
+              operator: "eq",
+              value: String(challengeId),
+            },
+            ...filters,
+          ],
+        },
+      },
+      {
+        status(code) {
+          assert.equal(code, 200);
+          return this;
+        },
+        json(data) {
+          response = data;
+        },
+      },
+    );
     return response;
   };
   const all = await search();
   assert.equal(all.total, 4);
-  const missing = await search([{ field: "completionStatus", operator: "eq", value: "NOT_COMPLETED" }]);
+  const missing = await search([
+    { field: "completionStatus", operator: "eq", value: "NOT_COMPLETED" },
+  ]);
   assert.equal(missing.total, 2);
   assert.equal(missing.data.filter((r) => !r._id && !r.generation).length, 1);
-  assert.ok(missing.data.every((r) => !r.studentSubmittedAt && r.completionStatus === "NOT_COMPLETED"));
+  assert.ok(
+    missing.data.every(
+      (r) => !r.studentSubmittedAt && r.completionStatus === "NOT_COMPLETED",
+    ),
+  );
   const stats = await Challenge.getStatsForScenario(challengeId);
-  assert.deepEqual([stats.totalEnrolled, stats.submittedCount, stats.missingCount], [3, 1, 2]);
-  const result = await Challenge.processScenarioExport(challengeId, f.organizationId);
+  assert.deepEqual(
+    [stats.totalEnrolled, stats.submittedCount, stats.missingCount],
+    [3, 1, 2],
+  );
+  const result = await Challenge.processScenarioExport(
+    challengeId,
+    f.organizationId,
+  );
   assert.equal(result.total, 4);
   const detailed = await prepareExport(f, "detailed");
   let grades = "";
   for await (const chunk of detailed.chunks) grades += chunk;
   for (const csv of [grades, result.csv]) {
     assert.match(csv, /"Due Date"/);
-    assert.match(csv, /"Completion Status","Completed by Student","Student Submitted At"/);
+    assert.match(
+      csv,
+      /"Completion Status","Completed by Student","Student Submitted At"/,
+    );
     assert.equal(csv.match(/"Not completed","No"/g)?.length, 2);
     assert.match(csv, /"Completed","Yes","2020-12-01T00:00:00.000Z"/);
     assert.match(csv, /"Not applicable","No"/);
   }
   await Decision.deleteMany(scope);
-  assert.equal((await Challenge.processScenarioExport(challengeId, f.organizationId)).total, 4);
+  assert.equal(
+    (await Challenge.processScenarioExport(challengeId, f.organizationId))
+      .total,
+    4,
+  );
 });
 
 test("the student route records server-owned completion and exposes it before results", async (t) => {
@@ -666,8 +762,16 @@ test("the student route records server-owned completion and exposes it before re
   const student = f.students[0];
   const decisions = require("../decision/decision.controller");
   const challenges = require("../challenge/challenge.controller");
-  t.mock.method(require("../decision/lib/decisionReceiptService"), "afterResponse", () => {});
-  t.mock.method(require("../ai/automationTask.model"), "trigger", async () => {});
+  t.mock.method(
+    require("../decision/lib/decisionReceiptService"),
+    "afterResponse",
+    () => {},
+  );
+  t.mock.method(
+    require("../ai/automationTask.model"),
+    "trigger",
+    async () => {},
+  );
   const app = express();
   app.use(express.json(), (req, res, next) => {
     req.user = student;
@@ -678,13 +782,29 @@ test("the student route records server-owned completion and exposes it before re
   app.post("/decision", decisions.submitWeeklyDecisions);
   app.get("/current", challenges.getCurrentScenario);
   app.get("/history", challenges.getStudentScenariosByClassroom);
-  const current = () => request(app).get("/current").query({ classroomId: f.classroomId }).expect(200);
-  await Challenge.updateOne({ _id: challenge._id }, { $set: { isClosed: false } });
-  assert.equal((await current()).body.data.submissionStatus.completionStatus, "OVERDUE");
-  const result = await request(app).post("/decision").send({
-    challengeId: challenge._id, variables: {}, studentSubmittedAt: "2000-01-01",
-    generation: { method: "DEFAULTS" }, studentSubmission: false,
-  }).expect(201);
+  const current = () =>
+    request(app)
+      .get("/current")
+      .query({ classroomId: f.classroomId })
+      .expect(200);
+  await Challenge.updateOne(
+    { _id: challenge._id },
+    { $set: { isClosed: false } },
+  );
+  assert.equal(
+    (await current()).body.data.submissionStatus.completionStatus,
+    "OVERDUE",
+  );
+  const result = await request(app)
+    .post("/decision")
+    .send({
+      challengeId: challenge._id,
+      variables: {},
+      studentSubmittedAt: "2000-01-01",
+      generation: { method: "DEFAULTS" },
+      studentSubmission: false,
+    })
+    .expect(201);
   const at = result.body.data.studentSubmittedAt;
   assert.ok(new Date(at) > new Date("2020-01-01"));
   assert.equal(result.body.data.studentLastSubmittedAt, at);
@@ -692,40 +812,285 @@ test("the student route records server-owned completion and exposes it before re
   const status = (await current()).body.data.submissionStatus;
   assert.equal(status.completionStatus, "COMPLETED");
   assert.equal(status.submittedAt, at);
-  const history = await request(app).get("/history").query({ classroomId: f.classroomId }).expect(200);
+  const history = await request(app)
+    .get("/history")
+    .query({ classroomId: f.classroomId })
+    .expect(200);
   assert.equal(history.body.data[0].completedByStudent, true);
   assert.equal(history.body.data[0].ledgerEntry, null);
-  assert.equal((await service.getGradebook(f)).rows[0].cells[0].effectivePoints, 5);
+  assert.equal(
+    (await service.getGradebook(f)).rows[0].cells[0].effectivePoints,
+    5,
+  );
 });
 
 test("classroom dates sort and filter grade cells, totals and both CSV layouts across DST", async () => {
-  const f = await fixture(1,4);
-  f.classroom.automationSettings = {timezone:"America/Chicago"};
+  const f = await fixture(1, 4);
+  f.classroom.automationSettings = { timezone: "America/Chicago" };
   const dates = [
-    {submissionDeadlineAt:new Date("2021-03-15T04:59Z"),closeSubmissionsAt:new Date("2021-03-16T04:59Z")},
-    {submissionDeadlineAt:null,closeSubmissionsAt:new Date("2021-03-14T06:01Z")},
-    {submissionDeadlineAt:new Date("2021-03-14T05:59Z")},
-    {submissionDeadlineAt:null}
+    {
+      submissionDeadlineAt: new Date("2021-03-15T04:59Z"),
+      closeSubmissionsAt: new Date("2021-03-16T04:59Z"),
+    },
+    {
+      submissionDeadlineAt: null,
+      closeSubmissionsAt: new Date("2021-03-14T06:01Z"),
+    },
+    { submissionDeadlineAt: new Date("2021-03-14T05:59Z") },
+    { submissionDeadlineAt: null },
   ];
   for (const [i, fields] of dates.entries()) {
-    await Challenge.collection.updateOne({_id:f.challenges[i]._id},{$set:fields});
+    await Challenge.collection.updateOne(
+      { _id: f.challenges[i]._id },
+      { $set: fields },
+    );
   }
-  const options = query => ({...f,filters:service.parseFilters(query)});
+  const options = (query) => ({ ...f, filters: service.parseFilters(query) });
   const book = await service.getGradebook(options({}));
-  assert.deepEqual(book.columns.map(c=>c.week), [3,2,1,4]);
-  assert.deepEqual(book.rows[0].cells.map(c=>c.challengeId),book.columns.map(c=>c.id));
-  const selected=options({dueDate:"2021-03-14",dueOrder:"desc"});
-  const result=await service.getGradebook(selected);
-  assert.deepEqual(result.columns.map(c=>c.week),[1,2]);
-  assert.equal(result.rows[0].totals.possiblePoints,10);
-  assert.deepEqual((await service.getGradebook(options({dueDate:"none"}))).columns.map(c=>c.week),[4]);
-  for (const layout of ["gradebook","detailed"]) {
-    let csv="";
-    for await(const part of (await prepareExport(selected,layout)).chunks) csv+=part;
+  assert.deepEqual(
+    book.columns.map((c) => c.week),
+    [3, 2, 1, 4],
+  );
+  assert.deepEqual(
+    book.rows[0].cells.map((c) => c.challengeId),
+    book.columns.map((c) => c.id),
+  );
+  const selected = options({ dueDate: "2021-03-14", dueOrder: "desc" });
+  const result = await service.getGradebook(selected);
+  assert.deepEqual(
+    result.columns.map((c) => c.week),
+    [1, 2],
+  );
+  assert.equal(result.rows[0].totals.possiblePoints, 10);
+  assert.deepEqual(
+    (await service.getGradebook(options({ dueDate: "none" }))).columns.map(
+      (c) => c.week,
+    ),
+    [4],
+  );
+  for (const layout of ["gradebook", "detailed"]) {
+    let csv = "";
+    for await (const part of (await prepareExport(selected, layout)).chunks)
+      csv += part;
     assert.ok(csv.indexOf("Challenge 1") < csv.indexOf("Challenge 2"));
-    assert.doesNotMatch(csv,/Challenge [34]/);
-    assert.match(csv,layout==="gradebook"?/2021-03-14 — Challenge 1/:/"Challenge 1","2021-03-14"/);
+    assert.doesNotMatch(csv, /Challenge [34]/);
+    assert.match(
+      csv,
+      layout === "gradebook"
+        ? /2021-03-14 — Challenge 1/
+        : /"Challenge 1","2021-03-14"/,
+    );
   }
-  assert.throws(()=>service.parseFilters({dueDate:"2021-02-29"}));
-  assert.throws(()=>service.parseFilters({dueOrder:"invalid"}));
+  assert.throws(() => service.parseFilters({ dueDate: "2021-02-29" }));
+  assert.throws(() => service.parseFilters({ dueOrder: "invalid" }));
+});
+
+test("October grades, participation, completion and Blackboard agree without synthesizing timestamps", async () => {
+  const f = await fixture(5, 1);
+  const c = f.challenges[0],
+    scope = { organization: f.organizationId, classroomId: c.classroomId };
+  await Challenge.updateOne({ _id: c._id }, { $set: { isClosed: true } });
+  c.isClosed = true;
+  const rows = [
+    { generation: { method: "MANUAL" } },
+    {},
+    { generation: { method: "DEFAULTS" } },
+    {
+      generation: { method: "MANUAL" },
+      studentSubmittedAt: null,
+      studentLastSubmittedAt: null,
+    },
+  ];
+  await Decision.collection.insertMany(
+    rows.map((r, i) => ({
+      ...scope,
+      challengeId: c._id,
+      userId: f.students[i]._id,
+      submittedAt: new Date("2020-12-31"),
+      ...r,
+    })),
+  );
+  const cells = (await service.getGradebook(f)).rows.map((r) => r.cells[0]);
+  assert.deepEqual(
+    cells.map((x) => x.submissionEvidence),
+    ["LEGACY_MANUAL", "LEGACY_UNKNOWN", "AUTOMATED", "UNKNOWN", "NONE"],
+  );
+  assert.deepEqual(
+    cells.map((x) => x.effectivePoints),
+    [5, 5, 0, 0, 0],
+  );
+  assert.ok(cells.every((x) => !x.studentSubmittedAt));
+  assert.equal(
+    (await require("../decision/completion").participation(c)).submittedCount,
+    2,
+  );
+  const report = await require("../classroom/classroomCompletion").report(f);
+  assert.equal(report.totals.completed, 2);
+  const audit = await require("./reconciliation").reconcile(f);
+  assert.equal(audit.differences.length, 1);
+  assert.equal(audit.differences[0].evidence, "UNKNOWN");
+  assert.equal(
+    await Decision.countDocuments({
+      ...scope,
+      studentSubmittedAt: { $exists: false },
+    }),
+    3,
+  );
+  const { prepareBlackboard, download } = require("./blackboard");
+  const mapping = [{ challengeId: String(c._id), column: 2 }];
+  const table = [
+    [
+      "Username",
+      "Student ID",
+      "Assignment [Total Pts: 5 Score] |1234",
+      "Notes",
+    ],
+    ["alpha", "000000", "0", "a,b"],
+    ["beta", "000001", "5", ""],
+    ["gamma", "000002", "", ""],
+    ["other", "555", "2", ""],
+    ["duplicate", "000003", "1", ""],
+    ["duplicate", "000004", "2", ""],
+  ];
+  const preview = await prepareBlackboard(f, { table, mapping });
+  assert.equal(preview.matched, 3);
+  assert.deepEqual(
+    preview.changes.map((x) => x.score),
+    [5, 0],
+  );
+  const csv = download(table, preview, preview.digest);
+  assert.match(csv, /"alpha","000000","5","a,b"/);
+  assert.match(csv, /"other","555","2",""/);
+  assert.match(csv, /"duplicate","000003","1",""/);
+  await service.saveChange(target(f), {
+    mode: "POINTS",
+    points: 2.5,
+    reason: "Correction",
+    expectedRevision: 0,
+  });
+  await service.saveChange(target(f, 0, 2), {
+    mode: "EXCUSED",
+    reason: "Absent",
+    expectedRevision: 0,
+  });
+  const changed = await prepareBlackboard(f, { table, mapping });
+  assert.deepEqual(
+    changed.changes.map((c) => c.score),
+    [2.5],
+  );
+  assert.throws(() => download(table, changed, preview.digest), {
+    statusCode: 409,
+  });
+  await assert.rejects(
+    prepareBlackboard(f, { table, mapping: [...mapping, ...mapping] }),
+    /unique/,
+  );
+  await assert.rejects(
+    prepareBlackboard(f, { table, mapping: [{ ...mapping[0], column: 0 }] }),
+    /unique/,
+  );
+});
+
+test("24-challenge semester connects roster identities, saved versions, grading and Blackboard", async () => {
+  const f = await fixture(2, 24);
+  const classroom = await Classroom.findById(f.classroomId);
+  const { run } = require("../licensing/rosterReview");
+  const { history } = require("../studentActivity/submissions");
+  const { prepareBlackboard, download } = require("./blackboard");
+  const input = {
+    rows: [{ email: "a@uark.edu" }, { email: "b@uark.edu" }],
+    blackboard: [
+      { lmsUsername: "a", studentId: "000000" },
+      { lmsUsername: "b", studentId: "000001" },
+    ],
+  };
+  const preview = await run(classroom, f.actor, input, true);
+  await run(classroom, f.actor, { ...input, digest: preview.digest }, false);
+  assert.equal(
+    (await run(classroom, f.actor, input, true)).counts.unchanged,
+    2,
+  );
+  const student = f.students[0];
+  for (const challenge of f.challenges) {
+    await Decision.createSubmission(
+      f.classroomId,
+      challenge._id,
+      student._id,
+      {},
+      f.organizationId,
+      student.clerkUserId,
+      { studentSubmission: true },
+    );
+    await Decision.createSubmission(
+      f.classroomId,
+      challenge._id,
+      f.students[1]._id,
+      {},
+      f.organizationId,
+      "system",
+      { generation: { method: "DEFAULTS" } },
+    );
+  }
+  const first = f.challenges[0];
+  await Decision.updateSubmission(
+    f.classroomId,
+    first._id,
+    student._id,
+    {},
+    f.organizationId,
+    student.clerkUserId,
+  );
+  await service.saveChange(target(f), {
+    mode: "POINTS",
+    points: 3.5,
+    reason: "Instructor correction",
+    expectedRevision: 0,
+  });
+  await service.saveChange(target(f, 1, 1), {
+    mode: "EXCUSED",
+    reason: "Excused absence",
+    expectedRevision: 0,
+  });
+  await service.saveChange(
+    { ...f, challengeId: String(f.challenges[2]._id) },
+    { excluded: true, reason: "Optional practice", expectedRevision: 0 },
+    "exclusion",
+  );
+  const mine = await history({ ...f, studentId: student._id }, false);
+  assert.equal(mine.entries.length, 25);
+  assert.ok(mine.entries.every((e) => e.answers && !e.actor && !e.reason));
+  const evidence = await history(
+    { ...f, studentId: student._id, challengeId: first._id },
+    true,
+  );
+  assert.ok(
+    evidence.entries.some(
+      (e) => e.actor === student.clerkUserId && e.action === "update",
+    ),
+  );
+  assert.ok(
+    evidence.entries.some(
+      (e) => e.points === 3.5 && e.reason === "Instructor correction",
+    ),
+  );
+  const mapping = f.challenges.map((c, i) => ({
+    challengeId: String(c._id),
+    column: i + 1,
+  }));
+  const table = [
+    [
+      "Username",
+      ...f.challenges.map(
+        (c, i) => c.title + " [Total Pts: 5 Score] |" + (10 + i),
+      ),
+    ],
+    ["b", ...Array(24).fill("2")],
+    ["a", ...Array(24).fill("2")],
+  ];
+  const review = await prepareBlackboard(f, { table, mapping });
+  assert.equal(review.matched, 2);
+  assert.equal(review.changes.length, 45);
+  const csv = download(table, review, review.digest);
+  assert.match(csv, /"a","3.5","5","2","5"/);
+  assert.match(csv, /"b","0","2","2","0"/);
 });

@@ -26,22 +26,6 @@ export function formatCurrency(value: number): string {
   }).format(safe);
 }
 
-export function formatProfileType(
-  profileType?:
-    | string
-    | { key?: string | null; label?: string | null }
-    | null
-): string {
-  if (!profileType) return "";
-  if (typeof profileType === "string") return profileType;
-  if (typeof profileType === "object") {
-    const label = (profileType as { label?: string | null }).label;
-    if (label) return String(label);
-    const key = (profileType as { key?: string | null }).key;
-    if (key) return String(key);
-  }
-  return "";
-}
 
 export function normalizeScenarioTitle(s: ScenarioLike): string {
   if (s && typeof s === "object") {

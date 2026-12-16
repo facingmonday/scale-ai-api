@@ -1,10 +1,8 @@
 const mongoose = require("mongoose");
 
-const ProfileType = require("../profileType/profileType.model");
+const { configureEconomics, cashKeys } = require("./economics");
 const VariableDefinition = require("../variableDefinition/variableDefinition.model");
-const VariableValue = require("../variableDefinition/variableValue.model");
 const MetricDefinition = require("../metricDefinition/metricDefinition.model");
-const { STORE_TYPE_PRESETS } = require("../profile/profileTypePresets");
 const defaultTemplatesData = require("./defaultTemplatesData");
 
 const SUPPLY_CHAIN_TEMPLATE_VERSION = 4;
@@ -16,13 +14,6 @@ const SUPPLY_CHAIN_METRIC_KEYS = [
   "netProfit",
   "cashBefore",
   "cashAfter",
-];
-const LEGACY_UNIFORM_SELLING_PRICE = 16;
-const SELLING_PRICE_VARIABLE_KEYS = [
-  "avg-selling-price-per-unit",
-  "average-selling-price-per-unit",
-  "avgSellingPricePerUnit",
-  "averageSellingPricePerUnit",
 ];
 
 function backfillTemplateLeaderboardConfiguration(metricDefinitions) {
@@ -105,7 +96,17 @@ function backfillTemplateLeaderboardConfiguration(metricDefinitions) {
  *           type: string
  *         payload:
  *           type: object
- *           description: Flexible template payload definition containing presets and configurations.
+ *           properties:
+ *             startingCapital:
+ *               type: number
+ *               minimum: 0
+ *               default: 50000
+ *             cashRule:
+ *               type: string
+ *             operatingDefaults:
+ *               type: object
+ *               additionalProperties:
+ *                 type: number
  *         createdBy:
  *           type: string
  *         createdDate:
@@ -236,7 +237,7 @@ classroomTemplateSchema.statics.getDefaultSubmissionVariableDefinitions =
         key: "reorder-intensity-refrigerated",
         label: "How aggressively are you restocking cold ingredients?",
         description:
-          "Cold inventory is costly to profile and prone to waste if over-ordered. Scale: 0 = Very Conservative, 50 = Balanced, 100 = Very Aggressive.",
+          "Cold inventory is costly to store and prone to waste if over-ordered. Scale: 0 = Very Conservative, 50 = Balanced, 100 = Very Aggressive.",
         appliesTo: "decision",
         dataType: "number",
         inputType: "slider",
@@ -312,7 +313,7 @@ classroomTemplateSchema.statics.getDefaultSubmissionVariableDefinitions =
         key: "pricing-multiplier",
         label: "Pricing Adjustment",
         description:
-          "Adjust your pricing relative to your profile's baseline price. 0.90 = 10% discount, 1.05 = 5% premium, 1.15 = aggressive pricing. This affects demand and revenue.",
+          "Adjust your pricing relative to the shared classroom price. 0.90 = 10% discount, 1.05 = 5% premium, 1.15 = aggressive pricing. This affects demand and revenue.",
         appliesTo: "decision",
         dataType: "number",
         inputType: "slider",
@@ -341,255 +342,24 @@ classroomTemplateSchema.statics.getDefaultSubmissionVariableDefinitions =
     ];
   };
 
-/**
- * Default profileType variable definitions (template blueprint).
- * Sourced from prior Classroom seed builder.
- */
-classroomTemplateSchema.statics.getDefaultStoreTypeVariableDefinitions =
-  function () {
-    return [
-      {
-        key: "capacity-units-refrigerated",
-        label: "Capacity Units (Refrigerated)",
-        description:
-          "The maximum number of refrigerated inventory units you can profile. Think of one unit as a bundle of cold ingredients like cheese, meat, and produce. Example: With a capacity of 40 units and 2.5 finished goods per unit, you can make up to 100 finished goods (40 × 2.5) from refrigerated inventory. This limit shows up in your ledger as inventoryState.refrigeratedUnits and you can never exceed it.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 40,
-        min: 0,
-        max: 500,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "starting-units-refrigerated",
-        label: "Starting Inventory Units (Refrigerated)",
-        description:
-          "How many refrigerated inventory units you start with when opening your profile. Example: Starting with 24 units and 2.5 finished goods per unit means you can make 60 finished goods (24 × 2.5) before needing to order more. This must be less than your capacity (40 units). This number appears in your first ledger entry as inventoryState.refrigeratedUnits.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 24,
-        min: 0,
-        max: 500,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "goods-per-unit-refrigerated",
-        label: "Goods per Unit (Refrigerated)",
-        description:
-          "How many finished goods you can make from one refrigerated inventory unit. Example: If this is 2.5, then one unit of cold ingredients makes 2.5 finished goods. With a unit cost of $9.50, each finished good costs $3.80 from refrigerated ingredients ($9.50 ÷ 2.5). This shows up in your results as costPerGoodRefrigerated. With a capacity of 40 units, you can make up to 100 finished goods (40 × 2.5) from refrigerated inventory.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 2.5,
-        min: 0.1,
-        max: 100,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "avg-unit-cost-refrigerated",
-        label: "Avg Unit Cost (Refrigerated)",
-        description:
-          "How much it costs to buy one refrigerated inventory unit (cold ingredients like cheese, meat, produce). Example: At $9.50 per unit and 2.5 finished goods per unit, each finished good costs $3.80 from refrigerated ingredients ($9.50 ÷ 2.5). This shows up in your results as costPerGoodRefrigerated and is part of your total ingredientCost. If you sell finished goods for $16, you make $12.20 profit per finished good from refrigerated ingredients ($16 - $3.80).",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 9.5,
-        min: 0,
-        max: 1000,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "holding-cost-per-unit-refrigerated",
-        label: "Holding Cost per Unit per Week (Refrigerated)",
-        description:
-          "How much it costs each week to keep one refrigerated inventory unit in storage (electricity for refrigeration, storage space, etc.). Example: If you end the week with 20 units in storage and holding cost is $0.75 per unit, you pay $15 in holding costs that week (20 × $0.75). This shows up in your ledger as costBreakdown.holdingCost. Higher holding costs mean it's more expensive to keep inventory, so you'll want to order less and more often.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 0.75,
-        min: 0,
-        max: 50,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "capacity-units-ambient",
-        label: "Capacity Units (Ambient)",
-        description:
-          "The maximum number of ambient inventory units you can profile. Think of one unit as a bundle of dry ingredients like flour, canned goods, and dry spices. Example: With a capacity of 80 units and 5 finished goods per unit, you can make up to 400 finished goods (80 × 5) from ambient inventory. This limit shows up in your ledger as inventoryState.ambientUnits and you can never exceed it.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 80,
-        min: 0,
-        max: 500,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "starting-units-ambient",
-        label: "Starting Inventory Units (Ambient)",
-        description:
-          "How many ambient inventory units you start with when opening your profile. Example: Starting with 45 units and 5 finished goods per unit means you can make 225 finished goods (45 × 5) before needing to order more. This must be less than your capacity (80 units). This number appears in your first ledger entry as inventoryState.ambientUnits.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 45,
-        min: 0,
-        max: 500,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "goods-per-unit-ambient",
-        label: "Goods per Unit (Ambient)",
-        description:
-          "How many finished goods you can make from one ambient inventory unit. Example: If this is 5, then one unit of dry ingredients makes 5 finished goods. With a unit cost of $4.25, each finished good costs $0.85 from ambient ingredients ($4.25 ÷ 5). This shows up in your results as costPerGoodAmbient. With a capacity of 80 units, you can make up to 400 finished goods (80 × 5) from ambient inventory.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 5,
-        min: 0.1,
-        max: 100,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "avg-unit-cost-ambient",
-        label: "Avg Unit Cost (Ambient)",
-        description:
-          "How much it costs to buy one ambient inventory unit (dry ingredients like flour, canned goods, spices). Example: At $4.25 per unit and 5 finished goods per unit, each finished good costs $0.85 from ambient ingredients ($4.25 ÷ 5). This shows up in your results as costPerGoodAmbient and is part of your total ingredientCost. If you sell finished goods for $16, you make $15.15 profit per finished good from ambient ingredients ($16 - $0.85).",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 4.25,
-        min: 0,
-        max: 1000,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "holding-cost-per-unit-ambient",
-        label: "Holding Cost per Unit per Week (Ambient)",
-        description:
-          "How much it costs each week to keep one ambient inventory unit in storage (storage space, management, etc.). Example: If you end the week with 50 units in storage and holding cost is $0.25 per unit, you pay $12.50 in holding costs that week (50 × $0.25). This shows up in your ledger as costBreakdown.holdingCost. Since ambient items don't need refrigeration, this is usually cheaper than refrigerated holding costs.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 0.25,
-        min: 0,
-        max: 50,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "capacity-units-operating-supply",
-        label: "Capacity Units (Operating Supplies)",
-        description:
-          "The maximum number of operating supply inventory units you can profile. Think of one unit as a bundle of supplies like packaging, napkins, cleaning supplies, and other items you need to run the business (but don't sell). Example: With a capacity of 60 units and 12 finished goods per unit, you can make up to 720 finished goods (60 × 12) from operating supplies. This limit shows up in your ledger as inventoryState.notForResaleUnits and you can never exceed it.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 60,
-        min: 0,
-        max: 500,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "starting-units-operating-supply",
-        label: "Starting Inventory Units (Operating Supplies)",
-        description:
-          "How many operating supply inventory units you start with when opening your profile. Example: Starting with 35 units and 12 finished goods per unit means you can make 420 finished goods (35 × 12) before needing to order more supplies. This must be less than your capacity (60 units). This number appears in your first ledger entry as inventoryState.notForResaleUnits.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 35,
-        min: 0,
-        max: 500,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "goods-per-unit-operating-supply",
-        label: "Goods per Unit (Operating Supplies)",
-        description:
-          "How many finished goods you can make from one operating supply inventory unit. Example: If this is 12, then one unit of supplies (packaging, napkins, etc.) supports 12 finished goods. With a unit cost of $1.75, each finished good costs $0.15 from operating supplies ($1.75 ÷ 12). This shows up in your results as costPerGoodOperatingSupply. With a capacity of 60 units, you can make up to 720 finished goods (60 × 12) from operating supplies.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 12,
-        min: 0.1,
-        max: 100,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "avg-unit-cost-operating-supply",
-        label: "Avg Unit Cost (Operating Supplies)",
-        description:
-          "How much it costs to buy one operating supply inventory unit (packaging, napkins, cleaning supplies, etc.). Example: At $1.75 per unit and 12 finished goods per unit, each finished good costs $0.15 from operating supplies ($1.75 ÷ 12). This shows up in your results as costPerGoodOperatingSupply and is part of your total ingredientCost. If you sell finished goods for $16, you make $15.85 profit per finished good from operating supplies ($16 - $0.15).",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 1.75,
-        min: 0,
-        max: 1000,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "holding-cost-per-unit-operating-supply",
-        label: "Holding Cost per Unit per Week (Operating Supplies)",
-        description:
-          "How much it costs each week to keep one operating supply inventory unit in storage (storage space, management, etc.). Example: If you end the week with 30 units in storage and holding cost is $0.15 per unit, you pay $4.50 in holding costs that week (30 × $0.15). This shows up in your ledger as costBreakdown.holdingCost. Operating supplies usually have the lowest holding costs since they don't need refrigeration or special storage.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 0.15,
-        min: 0,
-        max: 50,
-        required: true,
-        isActive: true,
-      },
-      {
-        key: "avg-selling-price-per-unit",
-        label: "Average Selling Price per Unit",
-        description:
-          "The normal selling price for one finished good at this type of profile. Example: If this is $16, that's your baseline price. Students can adjust this with a pricing-multiplier (like 0.90 for 10% off or 1.10 for 10% more). The actual price you charge shows up in your results as realizedUnitPrice. Your revenue = number of finished goods sold × realizedUnitPrice. Example: If total cost per finished good is $4.80 ($3.80 refrigerated + $0.85 ambient + $0.15 supplies) and you sell for $16, you make $11.20 profit per finished good. This profit shows up in your ledger as netProfit.",
-        appliesTo: "profileType",
-        dataType: "number",
-        inputType: "number",
-        options: [],
-        defaultValue: 16.0,
-        min: 5,
-        max: 50,
-        required: true,
-        isActive: true,
-      },
-    ];
-  };
+const supplyChainDefaults = {
+  "capacity-units-refrigerated": 40,
+  "starting-units-refrigerated": 24,
+  "goods-per-unit-refrigerated": 2.5,
+  "avg-unit-cost-refrigerated": 9.5,
+  "holding-cost-per-unit-refrigerated": 0.75,
+  "capacity-units-ambient": 80,
+  "starting-units-ambient": 45,
+  "goods-per-unit-ambient": 5,
+  "avg-unit-cost-ambient": 4.25,
+  "holding-cost-per-unit-ambient": 0.25,
+  "capacity-units-operating-supply": 60,
+  "starting-units-operating-supply": 35,
+  "goods-per-unit-operating-supply": 12,
+  "avg-unit-cost-operating-supply": 1.75,
+  "holding-cost-per-unit-operating-supply": 0.15,
+  "avg-selling-price-per-unit": 16.0,
+};
 
 // ----------------------------
 // Template lifecycle statics
@@ -600,11 +370,11 @@ classroomTemplateSchema.statics.GLOBAL_DEFAULT_KEY = "default_supply_chain_101";
 const DEFAULT_COST_GUARDRAILS_PROMPT = `
 COST GUARDRAILS AND REALISM CONSTRAINTS
 
-All operating costs must remain realistic, proportional, and capacity-aware. These costs should generally be low relative to revenue, but may vary based on profile type, challenge conditions, and challenge outcome.
+All operating costs must remain realistic, proportional, and capacity-aware. These costs should generally be low relative to revenue, but may vary based on classroom, challenge conditions, and challenge outcome.
 
 1. Labor Cost
 - Labor cost MUST scale with sales volume and operational intensity.
-- Labor cost MUST remain within plausible bounds for the profile type.
+- Labor cost MUST remain within plausible bounds for the classroom.
 - Labor cost should increase under conditions such as:
   - High sales volume
   - Overtime or rush conditions
@@ -932,12 +702,10 @@ SAFETY STOCK REQUIREMENT:
 CRITICAL: receivedUnits must be > 0 for buckets where ordering is triggered OR where beginUnits = 0. Do NOT set all receivedUnits to 0 unless the student explicitly chose to order nothing.
 
 12. PRICING CALCULATION (REQUIRED)
-Pricing is explicit and calculated from profile type baseline and student decisions.
+Pricing is explicit and calculated from classroom baseline and student decisions.
 
 BASELINE PRICE:
-- Profile type provides: avg-selling-price-per-unit (baseline, expected price for this profile type)
-- This is NOT a student decision - it's part of the profile's identity
-- Examples: campus kiosk ~$10.50, casual dine-in ~$16, fine dining ~$28
+- The classroom provides one shared avg-selling-price-per-unit for everyone.
 
 STUDENT PRICING DECISION:
 - Student provides: pricing-multiplier (range: 0.85 to 1.15)
@@ -1076,7 +844,7 @@ classroomTemplateSchema.statics.getPizzaShopMetricDefinitions = function () {
       leaderboardSortDirection: "desc",
       isPrimaryLeaderboardMetric: false,
       aiPromptRule:
-        "Carry-forward: this MUST equal prior_ledger_entry.cashAfter. Week 0 already reflects startingBalance - initialStartupCost; never deduct startup cost again in challenge costs.",
+        "Carry-forward: this MUST equal prior_ledger_entry.cashAfter. Week 0 already reflects starting capital; never deduct opening capital in challenge costs.",
       displayIn: { table: false, kpi: false, chart: false, leaderboard: false, detail: true },
       sortOrder: 60,
     },
@@ -1272,352 +1040,19 @@ classroomTemplateSchema.statics.getMarketing101OutcomeVariableDefinitions =
     ];
   };
 
-function buildDefaultStoreTypeValuesByStoreTypeKey() {
-  // These values are intended to be small, classroom-friendly “abstract units”
-  // while still reflecting meaningful differences between profile types.
-  const defaultsByKey = {
-    "capacity-units-refrigerated": 40,
-    "starting-units-refrigerated": 24,
-    "goods-per-unit-refrigerated": 2.5,
-    "avg-unit-cost-refrigerated": 9.5,
-    "holding-cost-per-unit-refrigerated": 0.75,
-
-    "capacity-units-ambient": 80,
-    "starting-units-ambient": 45,
-    "goods-per-unit-ambient": 5,
-    "avg-unit-cost-ambient": 4.25,
-    "holding-cost-per-unit-ambient": 0.25,
-
-    "capacity-units-operating-supply": 60,
-    "starting-units-operating-supply": 35,
-    "goods-per-unit-operating-supply": 12,
-    "avg-unit-cost-operating-supply": 1.75,
-    "holding-cost-per-unit-operating-supply": 0.15,
-
-    "avg-selling-price-per-unit": 16.0,
-  };
-
-  // Hand-tuned adjustments using STORE_TYPE_PRESETS as qualitative guidance:
-  // - Fine dining: higher cost, higher cold-chain intensity, lower conversion efficiency
-  // - Street cart/festival: high throughput + packaging emphasis
-  // - Franchise: scale efficiencies lower cost, higher capacity
-  const overrides = {
-    food_truck: {
-      "capacity-units-refrigerated": 45,
-      "starting-units-refrigerated": 30,
-      "capacity-units-ambient": 60,
-      "starting-units-ambient": 25,
-      "capacity-units-operating-supply": 55,
-      "starting-units-operating-supply": 30,
-      "avg-selling-price-per-unit": 10.0,
-    },
-    cafe: {
-      // balanced defaults
-      "avg-selling-price-per-unit": 20.0,
-    },
-    bar_and_grill: {
-      "capacity-units-refrigerated": 55,
-      "starting-units-refrigerated": 35,
-      "capacity-units-ambient": 95,
-      "starting-units-ambient": 55,
-      "capacity-units-operating-supply": 70,
-      "starting-units-operating-supply": 40,
-      "avg-selling-price-per-unit": 22.0,
-    },
-    fine_dining: {
-      "capacity-units-refrigerated": 90,
-      "starting-units-refrigerated": 60,
-      "goods-per-unit-refrigerated": 1.8,
-      "avg-unit-cost-refrigerated": 18,
-      "holding-cost-per-unit-refrigerated": 1.5,
-
-      "capacity-units-ambient": 60,
-      "starting-units-ambient": 30,
-      "goods-per-unit-ambient": 4,
-      "avg-unit-cost-ambient": 6,
-      "holding-cost-per-unit-ambient": 0.35,
-
-      "capacity-units-operating-supply": 60,
-      "starting-units-operating-supply": 35,
-      "goods-per-unit-operating-supply": 10,
-      "avg-unit-cost-operating-supply": 2.2,
-      "holding-cost-per-unit-operating-supply": 0.18,
-      "avg-selling-price-per-unit": 48.0,
-    },
-    street_cart: {
-      "capacity-units-refrigerated": 20,
-      "starting-units-refrigerated": 12,
-      "goods-per-unit-refrigerated": 3.2,
-      "avg-unit-cost-refrigerated": 7,
-      "holding-cost-per-unit-refrigerated": 0.6,
-
-      "capacity-units-ambient": 70,
-      "starting-units-ambient": 40,
-      "goods-per-unit-ambient": 6.5,
-      "avg-unit-cost-ambient": 3.8,
-      "holding-cost-per-unit-ambient": 0.2,
-
-      "capacity-units-operating-supply": 90,
-      "starting-units-operating-supply": 60,
-      "goods-per-unit-operating-supply": 14,
-      "avg-unit-cost-operating-supply": 1.4,
-      "holding-cost-per-unit-operating-supply": 0.12,
-      "avg-selling-price-per-unit": 7.0,
-    },
-    late_night_window: {
-      "capacity-units-refrigerated": 50,
-      "starting-units-refrigerated": 30,
-      "capacity-units-ambient": 80,
-      "starting-units-ambient": 45,
-      "capacity-units-operating-supply": 75,
-      "starting-units-operating-supply": 45,
-      "avg-selling-price-per-unit": 11.0,
-    },
-    ghost_kitchen: {
-      "capacity-units-refrigerated": 65,
-      "starting-units-refrigerated": 40,
-      "avg-unit-cost-refrigerated": 10,
-      "holding-cost-per-unit-refrigerated": 0.9,
-
-      "capacity-units-ambient": 90,
-      "starting-units-ambient": 50,
-      "capacity-units-operating-supply": 80,
-      "starting-units-operating-supply": 50,
-      "avg-selling-price-per-unit": 24.0,
-    },
-    campus_kiosk: {
-      "capacity-units-refrigerated": 55,
-      "starting-units-refrigerated": 32,
-      "capacity-units-ambient": 100,
-      "starting-units-ambient": 60,
-      "capacity-units-operating-supply": 85,
-      "starting-units-operating-supply": 55,
-      "avg-selling-price-per-unit": 6.0,
-    },
-    upscale_bistro: {
-      "capacity-units-refrigerated": 70,
-      "starting-units-refrigerated": 45,
-      "goods-per-unit-refrigerated": 2.2,
-      "avg-unit-cost-refrigerated": 14,
-      "holding-cost-per-unit-refrigerated": 1.1,
-
-      "capacity-units-ambient": 85,
-      "starting-units-ambient": 45,
-      "avg-unit-cost-ambient": 5.5,
-      "holding-cost-per-unit-ambient": 0.3,
-
-      "capacity-units-operating-supply": 65,
-      "starting-units-operating-supply": 35,
-      "avg-selling-price-per-unit": 36.0,
-    },
-    festival_vendor: {
-      "capacity-units-refrigerated": 60,
-      "starting-units-refrigerated": 30,
-      "capacity-units-ambient": 120,
-      "starting-units-ambient": 70,
-      "capacity-units-operating-supply": 110,
-      "starting-units-operating-supply": 70,
-      "avg-selling-price-per-unit": 9.0,
-    },
-    franchise_location: {
-      "capacity-units-refrigerated": 80,
-      "starting-units-refrigerated": 50,
-      "avg-unit-cost-refrigerated": 8.5,
-      "holding-cost-per-unit-refrigerated": 0.7,
-
-      "capacity-units-ambient": 110,
-      "starting-units-ambient": 70,
-      "avg-unit-cost-ambient": 3.8,
-      "holding-cost-per-unit-ambient": 0.22,
-
-      "capacity-units-operating-supply": 80,
-      "starting-units-operating-supply": 45,
-      "avg-unit-cost-operating-supply": 1.5,
-      "holding-cost-per-unit-operating-supply": 0.14,
-      "avg-selling-price-per-unit": 18.0,
-    },
-  };
-
-  const result = {};
-  Object.keys(STORE_TYPE_PRESETS || {}).forEach((storeTypeKey) => {
-    result[storeTypeKey] = {
-      ...defaultsByKey,
-      ...(overrides[storeTypeKey] || {}),
-    };
-  });
-
-  return result;
-}
-
-function getExpectedSellingPricesByStoreTypeKey() {
-  const valuesByStoreTypeKey = buildDefaultStoreTypeValuesByStoreTypeKey();
-
-  return Object.fromEntries(
-    Object.entries(valuesByStoreTypeKey).map(([storeTypeKey, values]) => [
-      storeTypeKey,
-      values["avg-selling-price-per-unit"],
-    ])
-  );
-}
-
-function getPresentSellingPriceKeys(values) {
-  if (!values || typeof values !== "object" || Array.isArray(values)) {
-    return [];
-  }
-
-  return SELLING_PRICE_VARIABLE_KEYS.filter((key) =>
-    Object.prototype.hasOwnProperty.call(values, key)
-  );
-}
-
-/**
- * Patch the known legacy template defect where every built-in profile type
- * inherited the shared $16 selling-price default. The all-types signature is
- * deliberately strict so administrator-authored pricing is never overwritten.
- */
-function repairLegacyUniformSellingPrices(storeTypeValuesByKey) {
-  const source =
-    storeTypeValuesByKey &&
-    typeof storeTypeValuesByKey === "object" &&
-    !Array.isArray(storeTypeValuesByKey)
-      ? storeTypeValuesByKey
-      : {};
-  const expectedPrices = getExpectedSellingPricesByStoreTypeKey();
-  const expectedEntries = Object.entries(expectedPrices);
-
-  const hasLegacySignature = expectedEntries.every(([storeTypeKey]) => {
-    const values = source[storeTypeKey];
-    const priceKeys = getPresentSellingPriceKeys(values);
-    return (
-      priceKeys.length > 0 &&
-      priceKeys.every(
-        (priceKey) =>
-          Number(values[priceKey]) === LEGACY_UNIFORM_SELLING_PRICE
-      )
-    );
-  });
-
-  if (!hasLegacySignature) {
-    return { changed: false, values: source };
-  }
-
-  const repaired = { ...source };
-  expectedEntries.forEach(([storeTypeKey, expectedPrice]) => {
-    const currentValues = source[storeTypeKey];
-    const priceKeys = getPresentSellingPriceKeys(currentValues);
-    const nextValues = { ...currentValues };
-    priceKeys.forEach((priceKey) => {
-      nextValues[priceKey] = expectedPrice;
-    });
-    repaired[storeTypeKey] = nextValues;
-  });
-
-  return { changed: true, values: repaired };
-}
-
-classroomTemplateSchema.statics.getDefaultStoreTypeValuesByStoreTypeKey =
-  function () {
-    return buildDefaultStoreTypeValuesByStoreTypeKey();
-  };
-
-classroomTemplateSchema.statics.repairLegacyUniformSellingPrices =
-  function (storeTypeValuesByKey) {
-    return repairLegacyUniformSellingPrices(storeTypeValuesByKey);
-  };
-
 classroomTemplateSchema.statics.ensureGlobalDefaultTemplate =
   async function () {
     const key = this.GLOBAL_DEFAULT_KEY;
     const existing = await this.findOne({ organization: null, key });
-    if (existing) {
-      // Backfill missing payload sections for older globals (idempotent)
-      const payload =
-        existing.payload && typeof existing.payload === "object"
-          ? existing.payload
-          : {};
-
-      if (
-        !Array.isArray(payload.profileTypes) ||
-        payload.profileTypes.length === 0
-      ) {
-        payload.profileTypes = Object.keys(STORE_TYPE_PRESETS || {}).map((k) => ({
-          key: k,
-          label: STORE_TYPE_PRESETS[k]?.label || k,
-          description: STORE_TYPE_PRESETS[k]?.description || "",
-          startingBalance: Number(STORE_TYPE_PRESETS[k]?.startingBalance) || 0,
-          initialStartupCost:
-            Number(STORE_TYPE_PRESETS[k]?.initialStartupCost) || 0,
-          isActive: true,
-        }));
-      } else {
-        // Backfill startingBalance / initialStartupCost for older templates
-        payload.profileTypes = payload.profileTypes.map((st) => {
-          if (!st || !st.key) return st;
-          const preset = STORE_TYPE_PRESETS?.[st.key] || {};
-          return {
-            ...st,
-            startingBalance:
-              st.startingBalance !== undefined && st.startingBalance !== null
-                ? Number(st.startingBalance)
-                : Number(preset.startingBalance) || 0,
-            initialStartupCost:
-              st.initialStartupCost !== undefined &&
-                st.initialStartupCost !== null
-                ? Number(st.initialStartupCost)
-                : Number(preset.initialStartupCost) || 0,
-          };
-        });
-      }
-
-      // This global template is developer-managed. Rebuild its profile-type
-      // defaults from source on every startup so code changes cannot leave a
-      // stale, nonempty payload in the database.
-      payload.storeTypeValuesByStoreTypeKey =
-        buildDefaultStoreTypeValuesByStoreTypeKey();
-
-      if (!Array.isArray(payload.prompts) || payload.prompts.length === 0) {
-        payload.prompts = this.getPizzaShopPrompts();
-      } else {
-        payload.prompts = ensureProductionCapacityAndUsagePrompt(
-          ensureDefaultCostGuardrailsPrompt(payload.prompts)
-        );
-      }
-
-      // This global template is developer-managed; keep its canonical metrics
-      // synchronized with source just like the built-in profile defaults.
-      payload.metricDefinitions = this.getPizzaShopMetricDefinitions();
-
-      existing.payload = payload;
-      existing.version = Math.max(
-        Number(existing.version) || 1,
-        SUPPLY_CHAIN_TEMPLATE_VERSION
-      );
-      existing.updatedBy = existing.updatedBy || "system_startup";
-      existing.markModified("payload");
-      await existing.save();
-      return existing;
-    }
-
+    if (existing) return existing;
     const payload = {
-      profileTypes: Object.keys(STORE_TYPE_PRESETS || {}).map((key) => ({
-        key,
-        label: STORE_TYPE_PRESETS[key]?.label || key,
-        description: STORE_TYPE_PRESETS[key]?.description || "",
-        startingBalance: Number(STORE_TYPE_PRESETS[key]?.startingBalance) || 0,
-        initialStartupCost:
-          Number(STORE_TYPE_PRESETS[key]?.initialStartupCost) || 0,
-        isActive: true,
-      })),
+      ...configureEconomics(key, this.getPizzaShopMetricDefinitions(), supplyChainDefaults),
       variableDefinitionsByAppliesTo: {
-        profileType: this.getDefaultStoreTypeVariableDefinitions(),
         profile: [],
         decision: this.getDefaultSubmissionVariableDefinitions(),
         challenge: [],
         outcome: [],
       },
-      storeTypeValuesByStoreTypeKey:
-        buildDefaultStoreTypeValuesByStoreTypeKey(),
-      metricDefinitions: this.getPizzaShopMetricDefinitions(),
       prompts: this.getPizzaShopPrompts(),
     };
 
@@ -1650,52 +1085,18 @@ classroomTemplateSchema.statics.ensureGlobalMarketing101Template =
     if (existing) return existing;
 
     const payload = {
-      profileTypes: [
-        {
-          key: "solo_creator",
-          label: "Solo Creator",
-          description: "An individual creator running their own brand.",
-          startingBalance: 0,
-          initialStartupCost: 0,
-          isActive: true,
-        },
-        {
-          key: "small_brand",
-          label: "Small Brand",
-          description:
-            "A small but growing brand with a small content + marketing team.",
-          startingBalance: 0,
-          initialStartupCost: 0,
-          isActive: true,
-        },
-        {
-          key: "agency",
-          label: "Marketing Agency",
-          description:
-            "A marketing agency managing campaigns for client accounts.",
-          startingBalance: 0,
-          initialStartupCost: 0,
-          isActive: true,
-        },
-      ],
+      ...configureEconomics(key, this.getMarketing101MetricDefinitions()),
       variableDefinitionsByAppliesTo: {
-        profileType: [],
         profile: [],
         decision: this.getMarketing101DecisionVariableDefinitions(),
         challenge: [],
         outcome: this.getMarketing101OutcomeVariableDefinitions(),
       },
-      storeTypeValuesByStoreTypeKey: {
-        solo_creator: {},
-        small_brand: {},
-        agency: {},
-      },
-      metricDefinitions: this.getMarketing101MetricDefinitions(),
       prompts: [
         {
           role: "system",
           content:
-            "You are a learning-simulation engine for a marketing course. Compute the metrics in metrics_to_calculate based on the brand profile, the challenge, the realized outcome, and the student's decisions. Reflect realistic platform dynamics: algorithm shifts, ad CPM swings, and audience response. Return ONLY valid JSON matching the provided schema.",
+            "You are a learning-simulation engine for a marketing course. Compute the metrics in metrics_to_calculate based on the shared classroom configuration, the challenge, the realized outcome, and the student's decisions. Reflect realistic platform dynamics: algorithm shifts, ad CPM swings, and audience response. Return ONLY valid JSON matching the provided schema.",
         },
       ],
     };
@@ -2188,32 +1589,19 @@ classroomTemplateSchema.statics.ensureGlobalCourseTemplate = async function (tem
   const { decision: decisionVars, outcome: outcomeVars } = getVariablesForTemplate(key);
 
   const payload = {
-    profileTypes: templateData.profileTypes.map(pt => ({
-      key: pt.key,
-      label: pt.label,
-      description: pt.description,
-      startingBalance: Number(pt.startingBalance) || 0,
-      initialStartupCost: Number(pt.initialStartupCost) || 0,
-      isActive: pt.isActive !== false,
-    })),
+    ...configureEconomics(key, metricDefinitions),
     variableDefinitionsByAppliesTo: {
-      profileType: [],
       profile: [],
       decision: decisionVars,
       challenge: [],
       outcome: outcomeVars,
     },
-    storeTypeValuesByStoreTypeKey: templateData.profileTypes.reduce((acc, pt) => {
-      acc[pt.key] = {};
-      return acc;
-    }, {}),
-    metricDefinitions,
     prompts: [
       {
         role: "system",
         content:
           `You are a learning-simulation engine for a ${templateData.label} course. ` +
-          `Compute the metrics in metrics_to_calculate based on the active profile, the challenge, the realized outcome, and the student's decisions. ` +
+          `Compute the metrics in metrics_to_calculate based on the shared classroom economics, the challenge, the realized outcome, and the student's decisions. ` +
           `Reflect realistic dynamics and domain-specific constraints relevant to ${templateData.label}. ` +
           `Return ONLY valid JSON matching the provided schema. Always include \`summary\` (string).`
       }
@@ -2250,11 +1638,7 @@ classroomTemplateSchema.statics.ensureAllGlobalTemplates = async function () {
   await this.ensureGlobalMarketing101Template();
 
   for (const templateData of defaultTemplatesData) {
-    try {
-      await this.ensureGlobalCourseTemplate(templateData);
-    } catch (e) {
-      console.error(`⚠️  Failed ensuring global template ${templateData.key}:`, e?.message || e);
-    }
+    await this.ensureGlobalCourseTemplate(templateData);
   }
 };
 
@@ -2285,26 +1669,6 @@ classroomTemplateSchema.statics.copyGlobalToOrganization = async function (
           : {};
 
       let hasChanges = false;
-
-      if (
-        !payload.storeTypeValuesByStoreTypeKey ||
-        typeof payload.storeTypeValuesByStoreTypeKey !== "object" ||
-        Object.keys(payload.storeTypeValuesByStoreTypeKey).length === 0
-      ) {
-        payload.storeTypeValuesByStoreTypeKey =
-          globalTemplate.payload?.storeTypeValuesByStoreTypeKey || {};
-        hasChanges = true;
-      }
-
-      if (globalTemplate.key === this.GLOBAL_DEFAULT_KEY) {
-        const repairedPrices = repairLegacyUniformSellingPrices(
-          payload.storeTypeValuesByStoreTypeKey
-        );
-        if (repairedPrices.changed) {
-          payload.storeTypeValuesByStoreTypeKey = repairedPrices.values;
-          hasChanges = true;
-        }
-      }
 
       // Backfill prompts if missing
       if (!Array.isArray(payload.prompts) || payload.prompts.length === 0) {
@@ -2337,41 +1701,6 @@ classroomTemplateSchema.statics.copyGlobalToOrganization = async function (
         );
         if (patchedMetrics.changed) {
           payload.metricDefinitions = patchedMetrics.definitions;
-          hasChanges = true;
-        }
-      }
-
-      // Backfill profileTypes financial fields (startingBalance, initialStartupCost) if missing
-      if (Array.isArray(payload.profileTypes) && payload.profileTypes.length > 0) {
-        const byKey = new Map(
-          (globalTemplate.payload?.profileTypes || []).map((st) => [st.key, st])
-        );
-        let profileTypesChanged = false;
-        const patched = payload.profileTypes.map((st) => {
-          if (!st || !st.key) return st;
-          const globalSt = byKey.get(st.key) || {};
-          const startingBalance =
-            st.startingBalance !== undefined && st.startingBalance !== null
-              ? Number(st.startingBalance)
-              : Number(globalSt.startingBalance) || 0;
-          const initialStartupCost =
-            st.initialStartupCost !== undefined &&
-              st.initialStartupCost !== null
-              ? Number(st.initialStartupCost)
-              : Number(globalSt.initialStartupCost) || 0;
-
-          if (st.startingBalance !== startingBalance || st.initialStartupCost !== initialStartupCost) {
-            profileTypesChanged = true;
-          }
-
-          return {
-            ...st,
-            startingBalance,
-            initialStartupCost,
-          };
-        });
-        if (profileTypesChanged) {
-          payload.profileTypes = patched;
           hasChanges = true;
         }
       }
@@ -2409,209 +1738,10 @@ classroomTemplateSchema.statics.copyGlobalToOrganization = async function (
   return defaultTemplate || copiedTemplates[0];
 };
 
-/**
- * Repair existing classroom/profile values created from the legacy template
- * whose built-in profile types all shared the $16 baseline price.
- *
- * The migration is idempotent and only updates classrooms that contain every
- * built-in profile type with the exact uniform-$16 signature. It also repairs
- * legacy profile-level copies of the same value so they cannot override the
- * corrected profile-type value during simulation.
- */
-classroomTemplateSchema.statics.repairLegacySellingPricesForOrganization =
-  async function (organizationId, clerkUserId = "system_startup") {
-    if (!organizationId) {
-      throw new Error("organizationId is required");
-    }
-
-    const expectedPrices = getExpectedSellingPricesByStoreTypeKey();
-    const expectedStoreTypeKeys = Object.keys(expectedPrices);
-    const profileTypes = await ProfileType.find({
-      organization: organizationId,
-      key: { $in: expectedStoreTypeKeys },
-    })
-      .select("_id classroomId key")
-      .lean();
-
-    if (profileTypes.length === 0) {
-      return {
-        classroomsRepaired: 0,
-        profileTypeValuesRepaired: 0,
-        profileValuesRepaired: 0,
-      };
-    }
-
-    const profileTypesByClassroom = new Map();
-    profileTypes.forEach((profileType) => {
-      const classroomKey = String(profileType.classroomId);
-      if (!profileTypesByClassroom.has(classroomKey)) {
-        profileTypesByClassroom.set(classroomKey, new Map());
-      }
-      profileTypesByClassroom
-        .get(classroomKey)
-        .set(profileType.key, profileType);
-    });
-
-    const profileTypeValues = await VariableValue.find({
-      organization: organizationId,
-      appliesTo: "profileType",
-      ownerId: { $in: profileTypes.map((profileType) => profileType._id) },
-      variableKey: { $in: SELLING_PRICE_VARIABLE_KEYS },
-    })
-      .select("_id ownerId variableKey value")
-      .lean();
-
-    const valuesByOwnerId = new Map();
-    profileTypeValues.forEach((value) => {
-      const ownerKey = String(value.ownerId);
-      if (!valuesByOwnerId.has(ownerKey)) valuesByOwnerId.set(ownerKey, []);
-      valuesByOwnerId.get(ownerKey).push(value);
-    });
-
-    const staleClassroomIds = [];
-    const profileTypePriceOps = [];
-    const expectedTypeCount = expectedStoreTypeKeys.length;
-
-    profileTypesByClassroom.forEach((profileTypesByKey, classroomId) => {
-      if (profileTypesByKey.size !== expectedTypeCount) return;
-
-      const hasLegacySignature = expectedStoreTypeKeys.every((storeTypeKey) => {
-        const profileType = profileTypesByKey.get(storeTypeKey);
-        if (!profileType) return false;
-        const values = valuesByOwnerId.get(String(profileType._id)) || [];
-        return (
-          values.length > 0 &&
-          values.every(
-            (value) =>
-              Number(value.value) === LEGACY_UNIFORM_SELLING_PRICE
-          )
-        );
-      });
-
-      if (!hasLegacySignature) return;
-      staleClassroomIds.push(classroomId);
-
-      expectedStoreTypeKeys.forEach((storeTypeKey) => {
-        const profileType = profileTypesByKey.get(storeTypeKey);
-        const values = valuesByOwnerId.get(String(profileType._id)) || [];
-        values.forEach((value) => {
-          profileTypePriceOps.push({
-            updateOne: {
-              filter: {
-                _id: value._id,
-                organization: organizationId,
-                value: value.value,
-              },
-              update: {
-                $set: {
-                  value: expectedPrices[storeTypeKey],
-                  updatedBy: clerkUserId,
-                  updatedDate: new Date(),
-                },
-              },
-            },
-          });
-        });
-      });
-    });
-
-    let profileTypeValuesRepaired = 0;
-    if (profileTypePriceOps.length > 0) {
-      const result = await VariableValue.bulkWrite(profileTypePriceOps, {
-        ordered: false,
-      });
-      profileTypeValuesRepaired = result?.modifiedCount || 0;
-    }
-
-    let profileValuesRepaired = 0;
-    if (staleClassroomIds.length > 0) {
-      const Profile = require("../profile/profile.model");
-      const staleProfileTypes = profileTypes.filter((profileType) =>
-        staleClassroomIds.includes(String(profileType.classroomId))
-      );
-      const storeTypeKeyById = new Map(
-        staleProfileTypes.map((profileType) => [
-          String(profileType._id),
-          profileType.key,
-        ])
-      );
-      const profiles = await Profile.find({
-        organization: organizationId,
-        classroomId: { $in: staleClassroomIds },
-        profileType: {
-          $in: staleProfileTypes.map((profileType) => profileType._id),
-        },
-      })
-        .select("_id profileType")
-        .lean();
-      const profileTypeKeyByProfileId = new Map(
-        profiles.map((profile) => [
-          String(profile._id),
-          storeTypeKeyById.get(String(profile.profileType)),
-        ])
-      );
-      const legacyProfileValues = await VariableValue.find({
-        organization: organizationId,
-        appliesTo: "profile",
-        ownerId: { $in: profiles.map((profile) => profile._id) },
-        variableKey: { $in: SELLING_PRICE_VARIABLE_KEYS },
-      })
-        .select("_id ownerId value")
-        .lean();
-      const profilePriceOps = legacyProfileValues
-        .filter(
-          (value) =>
-            Number(value.value) === LEGACY_UNIFORM_SELLING_PRICE &&
-            profileTypeKeyByProfileId.has(String(value.ownerId))
-        )
-        .map((value) => ({
-          updateOne: {
-            filter: {
-              _id: value._id,
-              organization: organizationId,
-              value: value.value,
-            },
-            update: {
-              $set: {
-                value:
-                  expectedPrices[
-                    profileTypeKeyByProfileId.get(String(value.ownerId))
-                  ],
-                updatedBy: clerkUserId,
-                updatedDate: new Date(),
-              },
-            },
-          },
-        }));
-
-      if (profilePriceOps.length > 0) {
-        const result = await VariableValue.bulkWrite(profilePriceOps, {
-          ordered: false,
-        });
-        profileValuesRepaired = result?.modifiedCount || 0;
-      }
-    }
-
-    return {
-      classroomsRepaired: staleClassroomIds.length,
-      profileTypeValuesRepaired,
-      profileValuesRepaired,
-    };
-  };
-
-// ----------------------------
-// Apply template to classroom
-// ----------------------------
-
 function normalizeVariableDefinitionsByAppliesTo(payload) {
   const src = payload?.variableDefinitionsByAppliesTo || {};
   // Accept both new and legacy keys to ease the rename transition.
   return {
-    profileType: Array.isArray(src.profileType)
-      ? src.profileType
-      : Array.isArray(src.profileType)
-        ? src.profileType
-        : [],
     profile: Array.isArray(src.profile)
       ? src.profile
       : Array.isArray(src.profile)
@@ -2631,6 +1761,14 @@ function normalizeVariableDefinitionsByAppliesTo(payload) {
   };
 }
 
+classroomTemplateSchema.methods.validateEconomics = function () {
+  const {startingCapital, cashRule, metricDefinitions = []} = this.payload || {};
+  if (!Number.isFinite(startingCapital) || startingCapital < 0 ||
+      !cashKeys(cashRule).every(key=>metricDefinitions.some(md=>md.key===key && md.dataType==="number" && md.isActive!==false))) {
+    throw new Error("Template has incomplete cash configuration");
+  }
+};
+
 classroomTemplateSchema.methods.applyToClassroom = async function ({
   classroomId,
   organizationId,
@@ -2640,8 +1778,6 @@ classroomTemplateSchema.methods.applyToClassroom = async function ({
   if (!organizationId) throw new Error("organizationId is required");
 
   const stats = {
-    storeTypesCreated: 0,
-    storeTypesSkipped: 0,
     variableDefinitionsCreated: 0,
     variableDefinitionsSkipped: 0,
     variableValuesCreated: 0,
@@ -2655,64 +1791,16 @@ classroomTemplateSchema.methods.applyToClassroom = async function ({
   const metricDefsPayload = Array.isArray(payload.metricDefinitions)
     ? payload.metricDefinitions
     : [];
-  const storeTypesPayload = Array.isArray(payload.profileTypes)
-    ? payload.profileTypes
-    : [];
-  const storeTypeValuesByKey =
-    payload.storeTypeValuesByStoreTypeKey &&
-      typeof payload.storeTypeValuesByStoreTypeKey === "object"
-      ? payload.storeTypeValuesByStoreTypeKey
-      : {};
-
-  // 1) Create ProfileTypes (classroom-scoped)
-  const storeTypeDocs = [];
-  for (const st of storeTypesPayload) {
-    if (!st || !st.key) continue;
-    const existing = await ProfileType.findOne({
-      organization: organizationId,
-      classroomId,
-      key: st.key,
-    }).select("_id");
-    if (existing) {
-      stats.storeTypesSkipped += 1;
-      continue;
-    }
-
-    const doc = new ProfileType({
-      organization: organizationId,
-      classroomId,
-      key: st.key,
-      label: st.label || st.key,
-      description: st.description || "",
-      startingBalance:
-        st.startingBalance !== undefined && st.startingBalance !== null
-          ? Number(st.startingBalance)
-          : 0,
-      initialStartupCost:
-        st.initialStartupCost !== undefined && st.initialStartupCost !== null
-          ? Number(st.initialStartupCost)
-          : 0,
-      isActive: st.isActive !== false,
-      createdBy: clerkUserId,
-      updatedBy: clerkUserId,
-    });
-    await doc.save();
-    storeTypeDocs.push(doc);
-    stats.storeTypesCreated += 1;
-  }
-
-  // If template didn't include profile types, we still may want values/defs; profile types are required for values.
-  const allStoreTypesInClass = storeTypeDocs.length
-    ? storeTypeDocs
-    : await ProfileType.find({
-      organization: organizationId,
-      classroomId,
-      isActive: true,
-    });
-
+  const Classroom = require("../classroom/classroom.model");
+  const {startingCapital, operatingDefaults, cashRule} = payload;
+  this.validateEconomics();
+  const updated = await Classroom.updateOne(
+    {_id: classroomId, organization: organizationId, economicsLocked: {$ne:true}},
+    {$set: {startingCapital, operatingDefaults, cashRule}}, {runValidators:true}
+  );
+  if (!updated.matchedCount) throw new Error("Classroom economics are locked or classroom not found");
   // 2) Create VariableDefinitions (classroom-scoped, create-only)
   const allDefs = [
-    ...defsByScope.profileType,
     ...defsByScope.profile,
     ...defsByScope.decision,
     ...defsByScope.challenge,
@@ -2742,66 +1830,6 @@ classroomTemplateSchema.methods.applyToClassroom = async function ({
     stats.variableDefinitionsCreated += 1;
   }
 
-  // 3) Create profileType VariableValues for each profileType × profileType definition (create-only)
-  const storeTypeDefs = defsByScope.profileType;
-  if (allStoreTypesInClass.length > 0 && storeTypeDefs.length > 0) {
-    const storeTypeIds = allStoreTypesInClass.map((s) => s._id);
-    const defKeys = storeTypeDefs.map((d) => d.key);
-
-    const existing = await VariableValue.find({
-      organization: organizationId,
-      classroomId,
-      appliesTo: "profileType",
-      ownerId: { $in: storeTypeIds },
-      variableKey: { $in: defKeys },
-    }).select("ownerId variableKey");
-
-    const existingSet = new Set(
-      (existing || []).map((v) => `${v.ownerId.toString()}::${v.variableKey}`)
-    );
-
-    const ops = [];
-    for (const st of allStoreTypesInClass) {
-      const overrideMap =
-        storeTypeValuesByKey && storeTypeValuesByKey[st.key]
-          ? storeTypeValuesByKey[st.key]
-          : null;
-
-      for (const def of storeTypeDefs) {
-        const compound = `${st._id.toString()}::${def.key}`;
-        if (existingSet.has(compound)) {
-          stats.variableValuesSkipped += 1;
-          continue;
-        }
-
-        const value =
-          overrideMap && overrideMap[def.key] !== undefined
-            ? overrideMap[def.key]
-            : def.defaultValue;
-
-        ops.push({
-          insertOne: {
-            document: {
-              organization: organizationId,
-              classroomId,
-              appliesTo: "profileType",
-              ownerId: st._id,
-              variableKey: def.key,
-              value,
-              createdBy: clerkUserId,
-              updatedBy: clerkUserId,
-            },
-          },
-        });
-      }
-    }
-
-    if (ops.length > 0) {
-      const res = await VariableValue.bulkWrite(ops, { ordered: false });
-      stats.variableValuesCreated += res?.insertedCount || 0;
-    }
-  }
-
   // 4) Create MetricDefinitions
   if (metricDefsPayload.length > 0) {
     const existingMetricKeys = new Set(
@@ -2819,8 +1847,7 @@ classroomTemplateSchema.methods.applyToClassroom = async function ({
         stats.metricDefinitionsSkipped += 1;
         continue;
       }
-      try {
-        await MetricDefinition.create({
+      await MetricDefinition.create({
           classroomId,
           organization: organizationId,
           key: md.key,
@@ -2849,10 +1876,7 @@ classroomTemplateSchema.methods.applyToClassroom = async function ({
           updatedBy: clerkUserId,
         });
         stats.metricDefinitionsCreated += 1;
-      } catch (e) {
-        console.error("Failed creating MetricDefinition:", e);
-        stats.metricDefinitionsSkipped += 1;
-      }
+
     }
   }
 

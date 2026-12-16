@@ -14,7 +14,6 @@ const Enrollment = require("../enrollment/enrollment.model");
 const MetricDefinition = require("../metricDefinition/metricDefinition.model");
 const Outcome = require("../outcome/outcome.model");
 const Profile = require("../profile/profile.model");
-const ProfileType = require("../profileType/profileType.model");
 const LedgerEntry = require("../ledger/ledger.model");
 const SimulationJob = require("../job/job.model");
 const VariableDefinition = require("../variableDefinition/variableDefinition.model");
@@ -36,7 +35,6 @@ test.before(async () => {
     MetricDefinition,
     Outcome,
     Profile,
-    ProfileType,
     LedgerEntry,
     SimulationJob,
     VariableDefinition,
@@ -117,23 +115,12 @@ test("zero active numeric metrics block result operations", async () => {
 test("a submitted student without a Week 0 ledger is blocked", async () => {
   const fixture = await createFixture({ withMetric: true });
   const studentId = new mongoose.Types.ObjectId();
-  const profileType = await ProfileType.create({
-    classroomId: fixture.classroom._id,
-    key: "campus_store",
-    label: "Campus Store",
-    startingBalance: 10000,
-    initialStartupCost: 2000,
-    organization: fixture.organizationId,
-    ...audit,
-  });
   await Profile.create({
     classroomId: fixture.classroom._id,
     userId: studentId,
     studentId: "S-1",
     shopName: "Student Shop",
     storeDescription: "A test shop",
-    storeLocation: "Campus",
-    profileType: profileType._id,
     organization: fixture.organizationId,
     ...audit,
   });
@@ -204,16 +191,6 @@ test("warnings are reported but do not block processing", async () => {
 
 test("synthetic preview readiness ignores students, submissions, and real ledgers", async () => {
   const fixture = await createFixture({ withMetric: true });
-  await ProfileType.create({
-    classroomId: fixture.classroom._id,
-    key: "mobile",
-    label: "Mobile",
-    startingBalance: 10000,
-    initialStartupCost: 2000,
-    isActive: true,
-    organization: fixture.organizationId,
-    ...audit,
-  });
   await Enrollment.create({
     classroomId: fixture.classroom._id,
     userId: new mongoose.Types.ObjectId(),
@@ -231,7 +208,7 @@ test("synthetic preview readiness ignores students, submissions, and real ledger
 
   assert.equal(readiness.blockers, 0);
   assert.equal(
-    readiness.checks.find((item) => item.key === "active_profile_types")?.status,
+    readiness.checks.find((item) => item.key === "operating_defaults")?.status,
     "pass",
   );
   assert.equal(
@@ -250,16 +227,6 @@ test("synthetic preview readiness ignores students, submissions, and real ledger
 
 test("synthetic preview readiness blocks missing required decision defaults", async () => {
   const fixture = await createFixture({ withMetric: true });
-  await ProfileType.create({
-    classroomId: fixture.classroom._id,
-    key: "indoor",
-    label: "Indoor",
-    startingBalance: 20000,
-    initialStartupCost: 5000,
-    isActive: true,
-    organization: fixture.organizationId,
-    ...audit,
-  });
   await VariableDefinition.create({
     classroomId: fixture.classroom._id,
     key: "inventoryTarget",

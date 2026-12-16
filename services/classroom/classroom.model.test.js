@@ -18,7 +18,6 @@ const ClassroomTemplate = require("../classroomTemplate/classroomTemplate.model"
 const MetricDefinition = require("../metricDefinition/metricDefinition.model");
 const Member = require("../members/member.model");
 const Profile = require("../profile/profile.model");
-const ProfileType = require("../profileType/profileType.model");
 const SimulationJob = require("../job/job.model");
 const VariableValue = require("../variableDefinition/variableValue.model");
 const SeatClaim = require("../licensing/seatClaim.model");
@@ -373,14 +372,6 @@ test("Classroom Model Integration Tests", async (t) => {
     });
 
     // Profiles (stores) for leaderboard aggregation
-    const profileType = await ProfileType.create({
-      classroomId: classDoc._id,
-      key: "truck",
-      label: "Food Truck",
-      organization: orgId,
-      createdBy: "test",
-      updatedBy: "test",
-    });
 
     await Profile.create([
       {
@@ -389,8 +380,6 @@ test("Classroom Model Integration Tests", async (t) => {
         studentId: "S1",
         shopName: "Slice King",
         storeDescription: "Pizza truck",
-        storeLocation: "Campus",
-        profileType: profileType._id,
         organization: orgId,
         createdBy: "test",
         updatedBy: "test",
@@ -401,8 +390,6 @@ test("Classroom Model Integration Tests", async (t) => {
         studentId: "S2",
         shopName: "Pizza Queen",
         storeDescription: "Dine-in",
-        storeLocation: "Downtown",
-        profileType: profileType._id,
         organization: orgId,
         createdBy: "test",
         updatedBy: "test",
@@ -499,14 +486,6 @@ test("Classroom Model Integration Tests", async (t) => {
       createdBy: "test",
       updatedBy: "test",
     });
-    const profileType = await ProfileType.create({
-      classroomId: classDoc._id,
-      key: "restaurant",
-      label: "Restaurant",
-      organization: orgId,
-      createdBy: "test",
-      updatedBy: "test",
-    });
     await MetricDefinition.create(
       ClassroomTemplate.getPizzaShopMetricDefinitions().map((definition) => ({
         ...definition,
@@ -526,8 +505,6 @@ test("Classroom Model Integration Tests", async (t) => {
         studentId: `S-${index + 1}`,
         shopName,
         storeDescription: "Test store",
-        storeLocation: "Campus",
-        profileType: profileType._id,
         organization: orgId,
         createdBy: "test",
         updatedBy: "test",
@@ -686,14 +663,6 @@ test("Classroom Model Integration Tests", async (t) => {
       createdBy: "test",
       updatedBy: "test",
     });
-    const profileType = await ProfileType.create({
-      classroomId: classDoc._id,
-      key: "custom",
-      label: "Custom",
-      organization: orgId,
-      createdBy: "test",
-      updatedBy: "test",
-    });
     const users = [new mongoose.Types.ObjectId(), new mongoose.Types.ObjectId()];
     await Profile.create(
       ["Alpha", "Bravo"].map((shopName, index) => ({
@@ -702,8 +671,6 @@ test("Classroom Model Integration Tests", async (t) => {
         studentId: `C-${index + 1}`,
         shopName,
         storeDescription: "Custom store",
-        storeLocation: "Campus",
-        profileType: profileType._id,
         organization: orgId,
         createdBy: "test",
         updatedBy: "test",
@@ -879,22 +846,12 @@ test("Classroom Model Integration Tests", async (t) => {
       createdBy: "test",
       updatedBy: "test",
     });
-    const profileType = await ProfileType.create({
-      classroomId: classDoc._id,
-      key: "bar-grill",
-      label: "Bar & Grill",
-      organization: orgId,
-      createdBy: "test",
-      updatedBy: "test",
-    });
     await Profile.create({
       classroomId: classDoc._id,
       userId: studentId,
       studentId: "S-100",
       shopName: "Student Cafe",
       storeDescription: "A campus cafe",
-      storeLocation: "Campus",
-      profileType: profileType._id,
       organization: orgId,
       createdBy: "test",
       updatedBy: "test",
@@ -996,7 +953,6 @@ test("Classroom Model Integration Tests", async (t) => {
     );
 
     assert.equal(dashboard.profile.shopName, "Student Cafe");
-    assert.equal(dashboard.profile.profileType.label, "Bar & Grill");
     assert.equal(dashboard.metricDefinitions.length, 1);
     assert.equal(dashboard.completedChallengeCount, 0); // Posted results alone do not prove submission.
     assert.equal(dashboard.recentResults.length, 1);
@@ -1063,7 +1019,6 @@ test("Classroom Model Integration Tests", async (t) => {
 
     // Static wrappers for defaults
     assert.ok(Array.isArray(Classroom.getDefaultSubmissionVariableDefinitions()));
-    assert.ok(Array.isArray(Classroom.getDefaultStoreTypeVariableDefinitions()));
   });
 
   await t.test("seedSubmissionVariables static", async () => {
@@ -1080,7 +1035,7 @@ test("Classroom Model Integration Tests", async (t) => {
     assert.ok(stats2.skipped > 0);
   });
 
-  await t.test("seedStoreTypesAndVariables and adminRestoreTemplateForClassroom", async () => {
+  await t.test("applyToClassroom and adminRestoreTemplateForClassroom", async () => {
     const orgId = new mongoose.Types.ObjectId();
     const ownerId = new mongoose.Types.ObjectId();
 
@@ -1095,8 +1050,8 @@ test("Classroom Model Integration Tests", async (t) => {
     // Seed global default course templates
     await ClassroomTemplate.ensureAllGlobalTemplates();
 
-    // Verify seedStoreTypesAndVariables works and creates ProfileTypes and VariableDefinitions
-    const seedStats = await Classroom.seedStoreTypesAndVariables(classDoc._id, orgId, "clerk-user");
+    const template = await ClassroomTemplate.copyGlobalToOrganization(orgId, "clerk-user");
+    const seedStats = await template.applyToClassroom({classroomId:classDoc._id, organizationId:orgId, clerkUserId:"clerk-user"});
     assert.ok(seedStats.variableDefinitionsCreated > 0);
 
     // Verify definitions were created
@@ -1196,15 +1151,6 @@ test("Classroom Model Integration Tests", async (t) => {
       updatedBy: "test",
     });
 
-    // Create ProfileType
-    const profileType = await ProfileType.create({
-      classroomId: classDoc._id,
-      key: "truck",
-      label: "Food Truck",
-      organization: orgId,
-      createdBy: "test",
-      updatedBy: "test",
-    });
 
     // Create Profile
     await Profile.create({
@@ -1213,8 +1159,6 @@ test("Classroom Model Integration Tests", async (t) => {
       studentId: "S3",
       shopName: "Slice Paradise",
       storeDescription: "A slice of heaven",
-      storeLocation: "Mall",
-      profileType: profileType._id,
       organization: orgId,
       createdBy: "test",
       updatedBy: "test",
@@ -1230,7 +1174,6 @@ test("Classroom Model Integration Tests", async (t) => {
     assert.equal(stats.enrollmentsDeleted, 1);
     assert.equal(stats.simulationJobsDeleted, 1);
     assert.equal(stats.storesDeleted, 1);
-    assert.equal(stats.storeTypesDeleted, 1);
 
     // Verify classroom is actually gone
     const classroomCheck = await Classroom.findById(classDoc._id);

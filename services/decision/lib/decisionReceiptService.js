@@ -12,7 +12,7 @@ function afterResponse(res, input) {
   try {
     if (!input.decision?._id) return;
     const snapshot = JSON.parse(JSON.stringify(input));
-    snapshot.savedAt = new Date().toISOString();
+    snapshot.savedAt = snapshot.decision.studentLastSubmittedAt || new Date().toISOString();
     snapshot.emailEnabled = process.env.SEND_EMAIL === "true";
     let scheduled = false;
     const schedule = () => {

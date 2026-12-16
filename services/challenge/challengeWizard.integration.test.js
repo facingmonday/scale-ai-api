@@ -12,7 +12,6 @@ const Classroom = require("../classroom/classroom.model");
 const Member = require("../members/member.model");
 const Outcome = require("../outcome/outcome.model");
 const VariableDefinition = require("../variableDefinition/variableDefinition.model");
-const ProfileType = require("../profileType/profileType.model");
 const MetricDefinition = require("../metricDefinition/metricDefinition.model");
 const VariableValue = require("../variableDefinition/variableValue.model");
 const AutomationTask = require("../ai/automationTask.model");
@@ -89,8 +88,7 @@ test.beforeEach(clearCollections);
 
 test("context excludes other organizations/classrooms and initialization; includes configured economics", async () => {
   const args = await seed();
-  const challengeId = id(),
-    profileId = id();
+  const challengeId = id();
   const scope = {
     classroomId: args.classroomId,
     organization: args.organizationId,
@@ -128,21 +126,7 @@ test("context excludes other organizations/classrooms and initialization; includ
     isActive: true,
     ...variable,
   });
-  await ProfileType.collection.insertOne({
-    ...scope,
-    _id: profileId,
-    label: "Kiosk",
-    description: "Low capacity",
-    isActive: true,
-    startingBalance: 1000,
-  });
-  await VariableValue.collection.insertOne({
-    ...scope,
-    appliesTo: "profileType",
-    ownerId: profileId,
-    variableKey: "capacity",
-    value: 40,
-  });
+  args.classroom.operatingDefaults = {capacity:40};
   await MetricDefinition.collection.insertOne({
     ...scope,
     key: "profit",
@@ -154,7 +138,7 @@ test("context excludes other organizations/classrooms and initialization; includ
   assert.equal(context.challenges.length, 1);
   assert.equal(context.challenges[0].variables[0].label, variable.label);
   assert.equal(context.challenges[0].outcome.hiddenNotes, "Relevant guidance");
-  assert.equal(context.profiles[0].variables[0].value, 40);
+  assert.equal(context.economics.capacity,40);
   assert.equal(context.metrics[0].key, "profit");
   assert.doesNotMatch(JSON.stringify(context), /secret/i);
 });
@@ -278,50 +262,15 @@ test("scheduled wizard opening without a date fails before writing", async () =>
   assert.equal(await Challenge.countDocuments(), 0);
   assert.equal(await Outcome.countDocuments(), 0);
 });
-test("outcome suggestions use configured profile differences and allow optional directional guidance", async (t) => {
+test("outcome suggestions use shared economics and allow optional directional guidance", async (t) => {
   const args = await seed();
-  const scope = {
-    classroomId: args.classroomId,
-    organization: args.organizationId,
-  };
-  const outdoorId = id();
-  await ProfileType.collection.insertMany([
-    {
-      ...scope,
-      _id: outdoorId,
-      key: "garden",
-      label: "Garden kiosk",
-      description: "An outdoor venue with exposed seating.",
-      isActive: true,
-    },
-    {
-      ...scope,
-      key: "cafe",
-      label: "Indoor cafe",
-      description: "An indoor store with sheltered seating.",
-      isActive: true,
-    },
-    { ...scope, key: "inactive", label: "Inactive venue", isActive: false },
-    {
-      ...scope,
-      classroomId: id(),
-      key: "other",
-      label: "Other classroom venue",
-      isActive: true,
-    },
-  ]);
-  await VariableValue.collection.insertOne({
-    ...scope,
-    appliesTo: "profileType",
-    ownerId: outdoorId,
-    variableKey: "covered_seating",
-    value: false,
-  });
+  const scope={classroomId:args.classroomId,organization:args.organizationId};
+  args.classroom.operatingDefaults = {capacity:40};
   const candidates = [
     {
       notes: "Rain continued throughout the afternoon.",
       hiddenNotes:
-        "Rain may reduce demand at the Garden kiosk while drawing customers to the Indoor cafe.",
+        "Rain may reduce demand and increase the risk of excess inventory.",
     },
     {
       notes: "The forecast storm passed without reaching the area.",
@@ -332,19 +281,9 @@ test("outcome suggestions use configured profile differences and allow optional 
   t.mock.method(openai.chat.completions, "create", async (input) => {
     const instructions = input.messages[0].content;
     const request = JSON.parse(input.messages[1].content);
-    assert.deepEqual(request.context.profiles.map((p) => p.label).sort(), [
-      "Garden kiosk",
-      "Indoor cafe",
-    ]);
-    const outdoor = request.context.profiles.find(
-      (p) => p.label === "Garden kiosk",
-    );
-    assert.match(outdoor.description, /outdoor/);
-    assert.deepEqual(outdoor.variables, [
-      { key: "covered_seating", value: false },
-    ]);
+    assert.equal(request.context.economics.capacity,40);
     assert.match(instructions, /OPTIONAL instructor-only directional guidance/);
-    assert.match(instructions, /context\.profiles/);
+    assert.match(instructions,/shared classroom conditions/);
     assert.match(
       instructions,
       /1–3 brief plain-language sentences, at most 60 words/,
@@ -378,7 +317,7 @@ test("outcome suggestions use configured profile differences and allow optional 
   assert.equal(result.candidates[0].hiddenNotes, candidates[0].hiddenNotes);
   assert.equal(result.candidates[1].hiddenNotes, "");
   assert.equal(result.candidates[2].hiddenNotes, "");
-  assert.equal(await Challenge.countDocuments(scope), 0);
+  assert.equal(await Challenge.countDocuments({ classroomId: args.classroomId, organization: args.organizationId }), 0);
 });
 test("creation accepts blank or omitted hidden guidance without changing classroom calculation settings", async (t) => {
   const args = await seed();

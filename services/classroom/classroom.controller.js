@@ -38,22 +38,23 @@ exports.createClass = async function (req, res) {
 
     await Classroom.requireCanCreateClassroom({ organization: req.organization });
 
-    // If a templateId was provided, validate it belongs to this organization before creating the class
-    let templateToApply = null;
-    if (templateId) {
-      const ClassroomTemplate = require("../classroomTemplate/classroomTemplate.model");
-      templateToApply = await ClassroomTemplate.findOne({
-        _id: templateId,
-        organization: organizationId,
-        isActive: true,
-      });
-      if (!templateToApply) {
-        return res.status(400).json({ error: "Invalid templateId" });
-      }
+    const ClassroomTemplate = require("../classroomTemplate/classroomTemplate.model");
+    const templateQuery = {
+      organization:organizationId, isActive:true,
+      ...(templateId ? {_id:templateId} : {key:ClassroomTemplate.GLOBAL_DEFAULT_KEY}),
+    };
+    let templateToApply = await ClassroomTemplate.findOne(templateQuery);
+    if (!templateId && !templateToApply) {
+      await ClassroomTemplate.copyGlobalToOrganization(organizationId,clerkUserId);
+      templateToApply = await ClassroomTemplate.findOne(templateQuery);
     }
-
+    if (!templateToApply) return res.status(400).json({error:"Classroom template unavailable"});
+    templateToApply.validateEconomics();
+    const {startingCapital, operatingDefaults, cashRule, prompts} = templateToApply.payload;
     // Create classroom
     const newClassroom = new Classroom({
+      startingCapital, operatingDefaults, cashRule,
+      prompts: prompts?.length ? prompts : ClassroomTemplate.getDefaultClassroomPrompts(),
       name,
       description: description || "",
       imageUrl: imageUrl || null,
@@ -81,89 +82,9 @@ exports.createClass = async function (req, res) {
       clerkUserId,
     );
 
-    // Apply classroom template (create-only)
-    let templateApplyStats = null;
-    try {
-      const ClassroomTemplate = require("../classroomTemplate/classroomTemplate.model");
-
-      if (!templateToApply) {
-        // Default to the org copy of the global default template key.
-        const defaultKey = ClassroomTemplate.GLOBAL_DEFAULT_KEY;
-        templateToApply = await ClassroomTemplate.findOne({
-          organization: organizationId,
-          key: defaultKey,
-          isActive: true,
-        });
-
-        // If missing (older orgs), create org copy and retry.
-        if (!templateToApply) {
-          await ClassroomTemplate.copyGlobalToOrganization(
-            organizationId,
-            clerkUserId,
-          );
-          templateToApply = await ClassroomTemplate.findOne({
-            organization: organizationId,
-            key: defaultKey,
-            isActive: true,
-          });
-        }
-      }
-
-      if (templateToApply) {
-        templateApplyStats = await templateToApply.applyToClassroom({
-          classroomId: newClassroom._id,
-          organizationId,
-          clerkUserId,
-        });
-
-        // Persist template prompts onto the classroom (create-only).
-        // Prompts are used to build OpenAI messages and should exist even if no profile/challenge exists yet.
-        const prompts = templateToApply.payload?.prompts;
-        if (
-          Array.isArray(prompts) &&
-          prompts.length > 0 &&
-          (!newClassroom.prompts || newClassroom.prompts.length === 0)
-        ) {
-          newClassroom.prompts = prompts;
-          newClassroom.updatedBy = clerkUserId;
-          await newClassroom.save();
-        }
-      }
-    } catch (seedError) {
-      // Log error but don't fail the classroom creation
-      console.error("Error applying template for new classroom:", seedError);
-    }
-
-    // Ensure prompts exist even if no templateId was provided (or template apply failed).
-    // This lets the frontend rely on classroom.prompts being present for AI simulations.
-    if (!newClassroom.prompts || newClassroom.prompts.length === 0) {
-      try {
-        const ClassroomTemplate = require("../classroomTemplate/classroomTemplate.model");
-
-        // Ensure org has a default template copy, then use its prompts.
-        await ClassroomTemplate.copyGlobalToOrganization(
-          organizationId,
-          clerkUserId,
-        );
-        const defaultTemplate = await ClassroomTemplate.findOne({
-          organization: organizationId,
-          key: ClassroomTemplate.GLOBAL_DEFAULT_KEY,
-          isActive: true,
-        });
-
-        const prompts =
-          defaultTemplate?.payload?.prompts ||
-          ClassroomTemplate.getDefaultClassroomPrompts();
-
-        if (Array.isArray(prompts) && prompts.length > 0) {
-          newClassroom.prompts = prompts;
-          newClassroom.updatedBy = clerkUserId;
-          await newClassroom.save();
-        }
-      } catch (promptError) {
-        console.error("Error ensuring classroom prompts:", promptError);
-      }
-    }
+    const templateApplyStats = await templateToApply.applyToClassroom({
+      classroomId:newClassroom._id, organizationId, clerkUserId,
+    });
 
     res.status(201).json({
       success: true,
@@ -533,6 +454,7 @@ exports.restoreClassroomTemplate = async function (req, res) {
       data: result,
     });
   } catch (error) {
+    if (error.message.startsWith("Cannot restore a template")) return res.status(409).json({error:error.message});
     console.error("Error restoring classroom template:", error);
     if (error.message === "Class not found") {
       return res.status(404).json({ error: error.message });
@@ -642,6 +564,7 @@ exports.inviteStudent = async function (req, res) {
         text: `You've been invited to join ${classDoc.name}. Join here: ${joinLink}`,
       });
 
+      await require("../licensing/rosterSeat.model").updateOne({organization:organizationId,classroomId,email:email.trim().toLowerCase(),status:{$ne:"revoked"}},{$set:{invitedAt:new Date()}}).catch(()=>console.warn("Roster invite tracking unavailable"));
       res.json({
         success: true,
         message: "Invitation sent successfully",

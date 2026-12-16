@@ -4,7 +4,7 @@ const mapWithConcurrency = require("../../decision/lib/mapWithConcurrency");
 const LedgerEntry = require("../../ledger/ledger.model");
 const MetricDefinition = require("../../metricDefinition/metricDefinition.model");
 const Outcome = require("../../outcome/outcome.model");
-const ProfileType = require("../../profileType/profileType.model");
+const {sharedProfile} = require("../../classroomTemplate/economics");
 const VariableDefinition = require("../../variableDefinition/variableDefinition.model");
 
 const PREVIEW_CASES = new Set(["baseline", "absence_penalty"]);
@@ -152,10 +152,10 @@ async function inspectChallengePreview({
 
   const classroomId = challenge.classroomId;
   const options = { challengeId };
-  const [outcomeDocument, profileTypes, metricDefinitions, definitions] =
+  const [outcomeDocument, classroom, metricDefinitions, definitions] =
     await Promise.all([
       Outcome.findOne({ challengeId, organization: organizationId }),
-      ProfileType.getStoreTypesByClassroom(classroomId, organizationId),
+      require("../../classroom/classroom.model").findOne({_id:classroomId, organization:organizationId}).lean(),
       Array.isArray(providedMetricDefinitions)
         ? providedMetricDefinitions
         : MetricDefinition.find({
@@ -165,7 +165,6 @@ async function inspectChallengePreview({
           }).sort({ sortOrder: 1, label: 1 }),
       Promise.all([
         VariableDefinition.getDefinitionsForScope(classroomId, "profile"),
-        VariableDefinition.getDefinitionsForScope(classroomId, "profileType"),
         VariableDefinition.getDefinitionsForScope(
           classroomId,
           "challenge",
@@ -186,7 +185,6 @@ async function inspectChallengePreview({
   const outcome = asPlainDocument(outcomeDocument);
   const [
     profileDefinitions,
-    profileTypeDefinitions,
     challengeDefinitions,
     decisionDefinitions,
     outcomeDefinitions,
@@ -207,7 +205,6 @@ async function inspectChallengePreview({
   let challengeVariables = {};
   let decisionVariables = {};
   let outcomeVariables = {};
-  let profileDefaults = {};
 
   const challengeResolution = await resolveScopeValues(
     classroomId,
@@ -287,80 +284,10 @@ async function inspectChallengePreview({
     );
   }
 
-  checks.push(
-    makeInspectionCheck(
-      "active_profile_types",
-      profileTypes.length > 0,
-      profileTypes.length > 0
-        ? `${profileTypes.length} active store type${profileTypes.length === 1 ? " is" : "s are"} available for preview.`
-        : "At least one active store type is required for preview.",
-    ),
-  );
-
-  const profileDefaultResolution = await resolveScopeValues(
-    classroomId,
-    "profile",
-    {},
-  );
-  profileDefaults = profileDefaultResolution.values;
-  const profileErrors = profileDefaultResolution.validation.isValid
-    ? []
-    : profileDefaultResolution.validation.errors.map((item) => item.message);
-  const syntheticProfiles = [];
+  const profile = sharedProfile(classroom);
   const weekZeroErrors = [];
-
-  for (const profileType of profileTypes) {
-    const profileTypeResolution = await resolveScopeValues(
-      classroomId,
-      "profileType",
-      profileType.variables,
-    );
-    if (!profileTypeResolution.validation.isValid) {
-      profileErrors.push(
-        `${profileType.label}: ${validationMessage(
-          profileTypeResolution.validation,
-          "invalid profile-type defaults",
-        )}`,
-      );
-    }
-
-    const typeValues = { ...profileTypeResolution.values };
-    if (typeValues.startingBalance === undefined) {
-      typeValues.startingBalance = profileType.startingBalance;
-    }
-    if (typeValues.initialStartupCost === undefined) {
-      typeValues.initialStartupCost = profileType.initialStartupCost;
-    }
-    const mergedVariables = { ...typeValues, ...profileDefaults };
-    const metadataByKey = new Map();
-    for (const definition of profileTypeDefinitions) {
-      metadataByKey.set(definition.key, definition);
-    }
-    for (const definition of profileDefinitions) {
-      metadataByKey.set(definition.key, definition);
-    }
-    const variablesDetailed = {};
-    for (const [key, value] of Object.entries(mergedVariables)) {
-      const definition = metadataByKey.get(key);
-      variablesDetailed[key] = {
-        key,
-        label: definition?.label || key,
-        description: definition?.description || "",
-        value,
-      };
-    }
-
-    const profile = {
-      shopName: `Synthetic ${profileType.label}`,
-      profileType: profileType.key,
-      profileTypeLabel: profileType.label,
-      profileTypeDescription: profileType.description || "",
-      profileDescription: profileType.description || "",
-      startingBalance: profileType.startingBalance,
-      initialStartupCost: profileType.initialStartupCost,
-      ...mergedVariables,
-      variablesDetailed,
-    };
+  const profileErrors = Object.values(classroom.operatingDefaults || {}).every(Number.isFinite)
+    ? [] : ["Operating defaults must be numeric"];
     const priorMetrics = LedgerEntry.buildInitialMetrics(
       metricDefinitions,
       profile,
@@ -370,23 +297,21 @@ async function inspectChallengePreview({
       metricDefinitions,
     );
     if (LedgerEntry.calculateOpeningCash(profile) === null) {
-      initialMetricErrors.push("starting balance and startup cost must be numeric");
+      initialMetricErrors.push("Starting capital must be numeric");
     }
     if (initialMetricErrors.length > 0) {
       weekZeroErrors.push(
-        `${profileType.label}: ${initialMetricErrors.join(", ")}`,
+        initialMetricErrors.join(", "),
       );
     }
 
-    syntheticProfiles.push({ profileType, profile, priorMetrics });
-  }
 
   checks.push(
     makeInspectionCheck(
-      "profile_type_defaults",
+      "operating_defaults",
       profileErrors.length === 0,
       profileErrors.length === 0
-        ? "Profile and store-type defaults are valid."
+        ? "Shared operating defaults are valid."
         : profileErrors.join("; "),
       profileErrors.length === 0 ? null : profileErrors,
     ),
@@ -408,12 +333,11 @@ async function inspectChallengePreview({
     configuration: {
       challenge: { ...challenge, variables: challengeVariables },
       outcome: outcome ? { ...outcome, variables: outcomeVariables } : null,
-      profileTypes: syntheticProfiles,
+      syntheticProfile: {profile, priorMetrics},
       decisionVariables,
       metricDefinitions,
       definitions: {
-        profile: profileDefinitions,
-        profileType: profileTypeDefinitions,
+        profile: mergeDefinitionsByKey(Object.keys(profile).filter(key=>key!=="cashRule").map(key=>({key,label:key.replaceAll("-"," "),dataType:"number"})),profileDefinitions),
         challenge: challengeDefinitions,
         decision: decisionDefinitions,
         outcome: outcomeDefinitions,
@@ -426,12 +350,7 @@ function buildAttemptTargets(configuration, requestedTargets) {
   const punishmentLevel = normalizeAbsencePunishmentLevel(
     configuration.challenge.punishAbsentStudents,
   );
-  const profileById = new Map(
-    configuration.profileTypes.map((item) => [
-      String(item.profileType._id),
-      item,
-    ]),
-  );
+  const {syntheticProfile} = configuration;
   const targets = [];
 
   if (requestedTargets !== undefined && !Array.isArray(requestedTargets)) {
@@ -443,14 +362,8 @@ function buildAttemptTargets(configuration, requestedTargets) {
   if (Array.isArray(requestedTargets)) {
     const seen = new Set();
     for (const target of requestedTargets) {
-      const profileTypeId = String(target?.profileTypeId || "");
       const caseKind = String(target?.case || "");
-      const key = `${profileTypeId}:${caseKind}`;
-      if (!profileById.has(profileTypeId)) {
-        const error = new Error("Preview target contains an inactive or invalid store type");
-        error.statusCode = 400;
-        throw error;
-      }
+      const key = caseKind;
       if (!PREVIEW_CASES.has(caseKind)) {
         const error = new Error("Preview case must be baseline or absence_penalty");
         error.statusCode = 400;
@@ -465,7 +378,7 @@ function buildAttemptTargets(configuration, requestedTargets) {
       }
       if (!seen.has(key)) {
         seen.add(key);
-        targets.push({ syntheticProfile: profileById.get(profileTypeId), caseKind });
+        targets.push({ syntheticProfile, caseKind });
       }
     }
     if (targets.length === 0) {
@@ -476,12 +389,10 @@ function buildAttemptTargets(configuration, requestedTargets) {
     return { targets, punishmentLevel };
   }
 
-  for (const syntheticProfile of configuration.profileTypes) {
     targets.push({ syntheticProfile, caseKind: "baseline" });
     if (punishmentLevel) {
       targets.push({ syntheticProfile, caseKind: "absence_penalty" });
     }
-  }
   return { targets, punishmentLevel };
 }
 
@@ -516,7 +427,6 @@ async function runChallengePreview({ challengeId, organizationId, targets }) {
     attemptsToRun,
     PREVIEW_CONCURRENCY,
     async ({ syntheticProfile, caseKind }) => {
-      const profileTypeId = String(syntheticProfile.profileType._id);
       const decision = {
         classroomId: configuration.challenge.classroomId,
         challengeId: challengeIdString,
@@ -540,10 +450,7 @@ async function runChallengePreview({ challengeId, organizationId, targets }) {
         ),
         profile: labeledValues(
           syntheticProfile.profile,
-          mergeDefinitionsByKey(
-            configuration.definitions.profileType,
-            configuration.definitions.profile,
-          ),
+          configuration.definitions.profile,
         ),
         challenge: labeledValues(
           configuration.challenge.variables,
@@ -570,7 +477,6 @@ async function runChallengePreview({ challengeId, organizationId, targets }) {
           priorMetrics: syntheticProfile.priorMetrics,
         });
         return {
-          profileTypeId,
           case: caseKind,
           status: "completed",
           inputs,
@@ -585,12 +491,10 @@ async function runChallengePreview({ challengeId, organizationId, targets }) {
       } catch (error) {
         console.error("Challenge preview case failed", {
           challengeId: challengeIdString,
-          profileTypeId,
           case: caseKind,
           error: logSafeErrorMessage(error),
         });
         return {
-          profileTypeId,
           case: caseKind,
           status: "failed",
           inputs,
@@ -605,26 +509,6 @@ async function runChallengePreview({ challengeId, organizationId, targets }) {
     },
   );
 
-  const groupedAttempts = new Map();
-  for (const attempt of attempts) {
-    if (!groupedAttempts.has(attempt.profileTypeId)) {
-      groupedAttempts.set(attempt.profileTypeId, []);
-    }
-    groupedAttempts.get(attempt.profileTypeId).push(attempt);
-  }
-  const selectedProfileTypeIds = new Set(attempts.map((item) => item.profileTypeId));
-  const profileTypes = configuration.profileTypes
-    .filter((item) => selectedProfileTypeIds.has(String(item.profileType._id)))
-    .map((item) => ({
-      profileType: {
-        id: String(item.profileType._id),
-        key: item.profileType.key,
-        label: item.profileType.label,
-        description: item.profileType.description || "",
-      },
-      cases: groupedAttempts.get(String(item.profileType._id)) || [],
-    }));
-
   const completedCases = attempts.filter((item) => item.status === "completed").length;
   const failedCases = attempts.length - completedCases;
   const status = failedCases > 0 ? "partial" : "completed";
@@ -633,7 +517,6 @@ async function runChallengePreview({ challengeId, organizationId, targets }) {
   console.info("Challenge preview completed", {
     challengeId: challengeIdString,
     durationMs,
-    profileTypeCount: profileTypes.length,
     caseCount: attempts.length,
     completedCases,
     failedCases,
@@ -652,7 +535,7 @@ async function runChallengePreview({ challengeId, organizationId, targets }) {
     metricDefinitions: sanitizeMetricDefinitions(
       configuration.metricDefinitions,
     ),
-    profileTypes,
+    cases: attempts,
     completedCases,
     failedCases,
   };

@@ -10,6 +10,7 @@ const {
 } = require("../../test/helpers/db");
 let redis, processing, queues, Challenge, Job, Classroom, SimulationWorker;
 let processImplementation;
+let stopRecovery;
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(predicate) {
   const deadline = Date.now() + 15000;
@@ -68,10 +69,11 @@ before(async () => {
   Classroom = require("../classroom/classroom.model");
   SimulationWorker = require("./lib/simulationWorker");
   SimulationWorker.processJob = (...args) => processImplementation(...args);
-  require("../../lib/queues/simulation-worker").initSimulationWorker();
+  stopRecovery = require("../../lib/queues/simulation-worker").initSimulationWorker();
 });
 
 after(async () => {
+  stopRecovery?.();
   if (queues)
     await Promise.all(Object.values(queues).map((queue) => queue.close()));
   await teardownTestDb();
@@ -264,6 +266,30 @@ test("restart recovery restores a durable reservation whose queue record was los
   assert.ok(await queues.simulation.getJob(processing.queueId(jobs[0])));
   await queues.simulation.resume(true);
   await settled(challenge._id);
+});
+
+test("recovery reports item failures for backoff, continues other work, and tolerates lock contention", async (t) => {
+  const first = await fixture(1);
+  const second = await fixture(1);
+  await Challenge.updateMany(
+    { _id: { $in: [first.challenge._id, second.challenge._id] } },
+    { $set: { "processingRun.mode": "batch" } },
+  );
+  const batchWorker = require("../../lib/queues/simulation-batch-worker");
+  const failure = new Error("Queue unavailable");
+  const attempted = [];
+  const enqueue = t.mock.method(batchWorker, "enqueueSimulationBatchSubmit", async ({ challengeId }) => {
+    attempted.push(String(challengeId));
+    if (String(challengeId) === String(first.challenge._id)) throw failure;
+  });
+  t.mock.method(console, "error", () => {});
+  await assert.rejects(processing.recoverDispatch(), error => error === failure);
+  assert.deepEqual(attempted.sort(), [first.challenge._id, second.challenge._id].map(String).sort());
+
+  enqueue.mock.mockImplementation(async () => {
+    throw Object.assign(new Error("Another worker holds the lease"), { statusCode: 409 });
+  });
+  await assert.doesNotReject(processing.recoverDispatch());
 });
 
 test("stopping a calculation cancels database jobs and removes queued work", async () => {

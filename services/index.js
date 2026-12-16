@@ -48,8 +48,6 @@ router.use("/", require("./variableDefinition"));
 // MetricDefinition routes
 router.use("/", require("./metricDefinition"));
 
-// ProfileType routes
-router.use("/", require("./profileType"));
 
 // ClassroomTemplate routes
 router.use("/", require("./classroomTemplate"));
@@ -63,7 +61,7 @@ router.use("/", require("./outcome"));
 // Decision routes
 router.use("/", require("./decision"));
 
-// Read-only activity recorded for a student in a classroom.
+// Student activity reporting and authenticated tracking.
 router.use("/", require("./studentActivity"));
 
 // Ledger routes

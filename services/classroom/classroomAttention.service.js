@@ -43,11 +43,11 @@ function buildReport({ classroomId, enrollments, challenges, decisions, profiles
         href,
       });
     }
-    if (!profile || !profile.shopName?.trim() || !profile.profileType) {
+    if (!profile || !profile.shopName?.trim() || !profile.storeDescription?.trim()) {
       issues.push({
         category: "setup",
         title: "Profile setup incomplete",
-        detail: !profile ? "This student has not created a profile." : "The profile is missing a name or profile type.",
+        detail: !profile ? "This student has not created a profile." : "The profile is missing a name or description.",
         actionLabel: "Review profile",
         href,
       });
@@ -130,12 +130,12 @@ async function getClassroomAttention({ classroomId, organizationId, now = new Da
   const userIds = enrollments.flatMap((enrollment) => enrollment.userId?._id ? [enrollment.userId._id] : []);
   const studentScope = { ...scope, userId: { $in: userIds } };
   const [profiles, claims, decisions] = userIds.length ? await Promise.all([
-    Profile.find(studentScope).select("userId shopName profileType").lean(),
+    Profile.find(studentScope).select("userId shopName storeDescription").lean(),
     SeatClaim.find(studentScope).select("userId status claimedAt")
       .sort({ claimedAt: -1, _id: -1 }).lean(),
     challenges.length ? Decision.find({
       ...studentScope, challengeId: { $in: challenges.map((challenge) => challenge._id) },
-    }).select("userId challengeId studentSubmittedAt").lean() : [],
+    }).select("userId challengeId studentSubmittedAt studentLastSubmittedAt generation.method").lean() : [],
   ]) : [[], [], []];
   return buildReport({ classroomId, enrollments, challenges, decisions, profiles, claims, now });
 }

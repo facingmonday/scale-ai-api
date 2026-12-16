@@ -163,8 +163,6 @@ test("member detail falls back to the same-classroom profile student ID", async 
     studentId: "PROFILE-123",
     shopName: "Profile fallback",
     storeDescription: "Profile fallback description",
-    storeLocation: "Profile fallback location",
-    profileType: new mongoose.Types.ObjectId(),
     organization: org._id,
     createdBy: member.clerkUserId,
     updatedBy: member.clerkUserId,

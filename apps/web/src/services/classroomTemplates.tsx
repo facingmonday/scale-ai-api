@@ -32,7 +32,7 @@ function unwrapTemplate(payload: unknown): ClassroomTemplate {
 async function getAll(): Promise<ClassroomTemplate[]> {
   const response = await axios.get<ClassroomTemplatesResponse>(
     `${API_HOST}/${API_VERSION}/admin/classroom-templates`,
-    { headers: await TokenHandler.getHeaders() }
+    { headers: await TokenHandler.getHeaders() },
   );
   const payload = response?.data as unknown;
 
@@ -59,10 +59,11 @@ async function createFromClassroom(
     label?: string;
     description?: string;
     isActive?: boolean;
-  }
+    startingCapital?: number;
+  },
 ): Promise<ClassroomTemplate> {
   const url = new URL(
-    `${API_HOST}/${API_VERSION}/admin/classroom-templates/from-classroom`
+    `${API_HOST}/${API_VERSION}/admin/classroom-templates/from-classroom`,
   );
   url.searchParams.append("classroomId", params.classroomId);
   if (typeof params.includeInactive === "boolean") {
@@ -72,7 +73,7 @@ async function createFromClassroom(
   const response = await axios.post<ClassroomTemplateResponse>(
     url.toString(),
     body ?? {},
-    { headers: await TokenHandler.getHeaders() }
+    { headers: await TokenHandler.getHeaders() },
   );
   return unwrapTemplate(response?.data as unknown);
 }
@@ -80,10 +81,11 @@ async function createFromClassroom(
 async function overwriteFromClassroom(params: {
   classroomId: string;
   key?: string;
+  startingCapital?: number;
   includeInactive?: boolean;
 }): Promise<ClassroomTemplate> {
   const url = new URL(
-    `${API_HOST}/${API_VERSION}/admin/classroom-templates/from-classroom`
+    `${API_HOST}/${API_VERSION}/admin/classroom-templates/from-classroom`,
   );
   url.searchParams.append("classroomId", params.classroomId);
   if (params.key) {
@@ -95,13 +97,23 @@ async function overwriteFromClassroom(params: {
 
   const response = await axios.put<ClassroomTemplateResponse>(
     url.toString(),
-    {},
-    { headers: await TokenHandler.getHeaders() }
+    { startingCapital: params.startingCapital },
+    { headers: await TokenHandler.getHeaders() },
   );
   return unwrapTemplate(response?.data as unknown);
 }
 
+async function updateCapital(templateId: string, startingCapital: number) {
+  const response = await axios.patch<ClassroomTemplateResponse>(
+    `${API_HOST}/${API_VERSION}/admin/classroom-templates/${templateId}`,
+    { startingCapital },
+    { headers: await TokenHandler.getHeaders() },
+  );
+  return unwrapTemplate(response.data);
+}
+
 const classroomTemplatesService = {
+  updateCapital,
   getAll,
   createFromClassroom,
   overwriteFromClassroom,

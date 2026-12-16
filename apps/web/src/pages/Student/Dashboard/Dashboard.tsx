@@ -41,6 +41,7 @@ import type { Profile } from "../../../types/profile";
 import type { StudentDashboardResponse } from "../../../types/dashboard";
 import Alert from "../../../components/Alert";
 import LoadingOverlay from "../../../components/LoadingOverlay";
+import {MySubmissions} from "../../../components/SubmissionHistory";
 import StudentActivity from "../../../components/StudentActivity";
 
 const Dashboard: React.FC = () => {
@@ -688,6 +689,7 @@ const Dashboard: React.FC = () => {
       <LoadingOverlay loading={isLoading} />
       <div className="page">
         <div className="container space-y-4">
+          {classroomId&&<MySubmissions key={classroomId} classroomId={classroomId}/>}
           {/* Alert Message for Missing Decision */}
           {showAlert &&
             currentScenarioData?.challenge &&

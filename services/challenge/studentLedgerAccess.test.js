@@ -14,7 +14,7 @@ function setup(t, { released = false, mode = "MANUAL", processing = "completed",
     _id: "challenge-id", classroomId: "classroom-id", organization: "organization-id",
     isPublished: true, isClosed: true, feedbackReleaseMode: mode, isFeedbackReleased: released,
   }));
-  t.mock.method(Enrollment, "isUserEnrolled", async (classroomId, memberId) => {
+  t.mock.method(Enrollment, "findByClassAndUser", async (classroomId, memberId) => {
     assert.equal(classroomId, "classroom-id");
     assert.equal(memberId, "signed-in-member");
     return enrolled;

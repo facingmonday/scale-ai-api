@@ -13,10 +13,10 @@ The list shows five students per page, prioritizing students with more issues.
   `submissionDeadlineAt`, falling back to `closeSubmissionsAt`. Challenges that
   have not opened, drafts, and challenges without either date are excluded.
   Only deadlines after the student's enrollment date count. If that date is
-  unknown, participation is not flagged. `MANUAL` and legacy decisions without
-  generation metadata count as submitted; automatic decisions do not. A later
+  unknown, participation is not flagged. Verified student saves and credited historical decisions
+  count as submitted. Automatic decisions alone do not. A later
   student submission clears that challenge's missing status.
-- **Profile setup:** No profile, or a profile missing its name or profile type.
+- **Profile setup:** No profile, or a profile missing its name or description.
   Optional profile fields and student IDs do not trigger this check.
 - **Seat review:** A recorded held, expired, or revoked classroom seat with no
   active seat in the same classroom. Missing seat records alone are not flagged.

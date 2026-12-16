@@ -62,9 +62,9 @@ async function report({
           ...scope,
           userId: { $in: batch.map((s) => s.userId._id) },
           challengeId: { $in: published.map((c) => c._id) },
-          studentSubmittedAt: { $type: "date" },
+          ...require("../decision/completion").submittedQuery,
         })
-          .select("userId challengeId studentSubmittedAt")
+          .select("userId challengeId studentSubmittedAt studentLastSubmittedAt generation.method")
           .lean()
       : [];
     const byPair = new Map(

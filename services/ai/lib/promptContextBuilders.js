@@ -67,7 +67,6 @@ class AfterStudentSubmissionBuilder extends BasePromptContextBuilder {
     context.student = {
       name: student ? `${student.firstName} ${student.lastName}` : "Unknown Student",
       shopName: profile?.shopName || "Unknown Shop",
-      profileType: profile?.profileTypeLabel || profile?.profileType?.label || "Unknown Type",
     };
     context.submissionVariables = decision.variables || {};
     return context;
@@ -116,8 +115,6 @@ class AfterStudentLedgerCompleteBuilder extends BasePromptContextBuilder {
         ? `${student.firstName} ${student.lastName}`
         : "Student",
       shopName: profile?.shopName || "Student Shop",
-      profileType:
-        profile?.profileTypeLabel || profile?.profileType?.label || "",
     };
     context.submissionVariables = decisionDoc.toObject().variables || {};
     context.studentResults = {
@@ -147,9 +144,8 @@ class AfterChallengeClosedBuilder extends BasePromptContextBuilder {
       })
     );
 
-    // 3. Compute store type stats using static method
     const metricDefinitions = await MetricDefinition.getActive(this.run.classroomId);
-    const storeTypeStats = await Challenge.getStoreTypeStats(submissionsWithStores, metricDefinitions);
+    const classroomStats = await Challenge.getClassroomStats(submissionsWithStores, metricDefinitions);
 
     context.totalStudents = submissionsWithStores.length;
     context.studentOutcomes = submissionsWithStores.map((sub) => {
@@ -157,14 +153,13 @@ class AfterChallengeClosedBuilder extends BasePromptContextBuilder {
       return {
         studentName: sub.member ? `${sub.member.firstName} ${sub.member.lastName}` : "Unknown Student",
         shopName: sub.profile?.shopName || "Unknown Shop",
-        profileType: sub.profile?.profileType?.label || "Unknown Type",
         metrics: metrics instanceof Map ? Object.fromEntries(metrics) : metrics || {},
         summary: sub.ledgerEntryId?.summary || "",
         randomEvent: sub.ledgerEntryId?.randomEvent || "",
         variables: sub.variables || [],
       };
     });
-    context.storeTypeStats = storeTypeStats;
+    context.classroomStats = classroomStats;
     return context;
   }
 }
@@ -195,7 +190,6 @@ class AfterChallengeClosedPerStudentBuilder extends BasePromptContextBuilder {
     context.student = {
       name: student ? `${student.firstName} ${student.lastName}` : "Unknown Student",
       shopName: profile?.shopName || "Unknown Shop",
-      profileType: profile?.profileTypeLabel || profile?.profileType?.label || "Unknown Type",
     };
 
     // Grab student's specific simulation metrics & ledger summary
@@ -225,8 +219,8 @@ class AfterChallengeClosedPerStudentBuilder extends BasePromptContextBuilder {
         return { ...dec, profile: prof };
       })
     );
-    const storeTypeStats = await Challenge.getStoreTypeStats(submissionsWithStores, metricDefinitions);
-    context.classroomAverages = storeTypeStats;
+    const classroomStats = await Challenge.getClassroomStats(submissionsWithStores, metricDefinitions);
+    context.classroomAverages = classroomStats;
 
     return context;
   }

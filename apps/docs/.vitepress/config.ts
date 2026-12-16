@@ -16,6 +16,7 @@ export default defineConfig({
         items: [
           { text: 'Application Architecture', link: '/guides/application-architecture' },
           { text: 'Challenge Emails & Reminders', link: '/guides/challenge-emails' },
+          { text: 'Semester Setup and Blackboard', link: '/guides/semester-setup' },
           { text: 'Teacher Gradebook', link: '/guides/gradebook' }
         ]
       },

@@ -19,10 +19,10 @@ const STUDENT_RESOURCES = [
     iconClass: "bg-brand-blue/10 text-brand-blue",
   },
   {
-    title: "Stores and store types",
+    title: "Create your store",
     category: "Your business",
-    description: "See how your shop type shapes costs and capacity.",
-    href: "https://scalelxp.com/docs/students/store-and-store-types",
+    description: "Choose your store name, description, and logo.",
+    href: "/profile",
     icon: Store,
     iconClass: "bg-brand-orange/10 text-brand-orange",
   },

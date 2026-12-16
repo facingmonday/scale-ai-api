@@ -90,7 +90,7 @@ const StudentActionBanner: React.FC = () => {
   const actionBanner = useMemo(() => {
     if (isLoading || !currentScenario || !challengeId) return null;
 
-    const submitted = !!currentSubmission?.studentSubmittedAt;
+    const submitted = currentSubmission?.completedByStudent ?? !!currentSubmission?.studentSubmittedAt;
     const scenarioLockedOrClosed = isChallengeLockedForStudents(currentScenario);
     const resultsAvailable =
       !!latestLedgerEntry ||

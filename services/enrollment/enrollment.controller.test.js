@@ -89,8 +89,6 @@ test("updateStudentEnrollment synchronizes the scoped enrollment and profile", a
     studentId: "S-OLD",
     shopName: "Existing profile",
     storeDescription: "Existing profile description",
-    storeLocation: "Existing profile location",
-    profileType: new mongoose.Types.ObjectId(),
     organization: org._id,
     createdBy: member.clerkUserId,
     updatedBy: member.clerkUserId,

@@ -1,23 +1,16 @@
 import React from "react";
 import { useNavigate } from "react-router-dom";
-import type { StoreTypeStat } from "@/types/challenge";
+import type { ClassroomStat } from "@/types/challenge";
 import type { MetricDefinition } from "@/types/metric";
-import {
-  formatMetricValue,
-  sortMetricDefinitions,
-} from "@/utils/formatMetric";
+import { formatMetricValue, sortMetricDefinitions } from "@/utils/formatMetric";
 
-interface ScenarioStoreTypeSummaryProps {
-  profileType: string;
-  stats: StoreTypeStat;
-  storeTypeLabelMap: Record<string, string>;
+interface ClassroomSummaryProps {
+  stats: ClassroomStat;
   metricDefinitions?: MetricDefinition[];
 }
 
-const ScenarioStoreTypeSummary: React.FC<ScenarioStoreTypeSummaryProps> = ({
-  profileType,
+const ClassroomSummary: React.FC<ClassroomSummaryProps> = ({
   stats,
-  storeTypeLabelMap,
   metricDefinitions = [],
 }) => {
   const navigate = useNavigate();
@@ -28,10 +21,15 @@ const ScenarioStoreTypeSummary: React.FC<ScenarioStoreTypeSummaryProps> = ({
 
   const allNumericDefs = sortMetricDefinitions(
     metricDefinitions.filter(
-      (md) => md.dataType === "number" && md.isActive !== false
-    )
+      (md) => md.dataType === "number" && md.isActive !== false,
+    ),
   );
-  const numericDefs = allNumericDefs.slice(0, 4);
+  const numericDefs = allNumericDefs.filter(
+    (def, i) =>
+      i < 4 ||
+      ["netProfit", "cashAfter"].includes(def.key) ||
+      def.isPrimaryLeaderboardMetric,
+  );
   const primaryMetricKey =
     stats.winners?.[0]?.primaryMetricKey || stats.losers?.[0]?.primaryMetricKey;
 
@@ -43,9 +41,7 @@ const ScenarioStoreTypeSummary: React.FC<ScenarioStoreTypeSummaryProps> = ({
   return (
     <div className="border-1 border-ui-border rounded-xl p-6 bg-gradient-to-br from-ui-surface to-ui-muted/30 shadow-sm hover:shadow-md transition-shadow">
       <div className="flex items-center gap-3 mb-4">
-        <h3 className="heading-md text-text-primary">
-          {storeTypeLabelMap[profileType] || profileType}
-        </h3>
+        <h3 className="heading-md text-text-primary">Classroom results</h3>
         <span className="badge-success text-xs px-2 py-1">
           {stats.count} profiles
         </span>
@@ -95,6 +91,11 @@ const ScenarioStoreTypeSummary: React.FC<ScenarioStoreTypeSummaryProps> = ({
                   </div>
                   <div className="text-xl font-bold text-text-primary">
                     {formatMetricValue(stats.averages[def.key] ?? 0, def)}
+                    <div className="text-xs text-text-muted">
+                      Median {formatMetricValue(stats.medians[def.key], def)} ·
+                      Range {formatMetricValue(stats.minimums[def.key], def)} –{" "}
+                      {formatMetricValue(stats.maximums[def.key], def)}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -176,4 +177,4 @@ const ScenarioStoreTypeSummary: React.FC<ScenarioStoreTypeSummaryProps> = ({
   );
 };
 
-export default ScenarioStoreTypeSummary;
+export default ClassroomSummary;

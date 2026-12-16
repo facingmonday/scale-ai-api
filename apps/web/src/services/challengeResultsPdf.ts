@@ -1,11 +1,9 @@
 import challengeService from "./challenge";
 import outcomeService from "./outcome";
-import profileTypeService from "./profileType";
 import variableDefinitionService from "./variableDefinition";
 import type { Challenge } from "../types/challenge";
 import type { Classroom } from "../types/classroom";
 import type { Outcome } from "../types/outcome";
-import type { ProfileType } from "../types/profileType";
 import type { VariableDefinition } from "../types/variableDefinition";
 import { buildChallengeResultsReport } from "../utils/challengeResultsReport";
 import regularFontUrl from "../assets/fonts/DejaVuSans.ttf?url";
@@ -28,11 +26,10 @@ async function fontBase64(url: string): Promise<string> {
 }
 
 export async function downloadChallengeResultsPdf(challengeId: string, classroom: Classroom) {
-  const [challengeResponse, outcomeResponse, profileResponse, definitionResponse, renderer, regular, bold] =
+  const [challengeResponse, outcomeResponse, definitionResponse, renderer, regular, bold] =
     await Promise.all([
       challengeService.getById(challengeId, "admin"),
       outcomeService.getOutcome(challengeId),
-      profileTypeService.getAll("admin", { classroomId: classroom._id }),
       variableDefinitionService.getAll(classroom._id, "outcome", challengeId),
       import("../utils/challengeResultsPdf"),
       fontBase64(regularFontUrl), fontBase64(boldFontUrl),
@@ -41,7 +38,6 @@ export async function downloadChallengeResultsPdf(challengeId: string, classroom
   if (challenge.classroomId !== classroom._id) throw new Error("Challenge classroom changed.");
   const report = buildChallengeResultsReport({
     challenge, classroom, outcome: unwrap<Outcome | null>(outcomeResponse),
-    profileTypes: unwrap<ProfileType[]>(profileResponse),
     outcomeDefinitions: unwrap<VariableDefinition[]>(definitionResponse),
   });
   // Yield for the busy indicator before the synchronous PDF layout work.

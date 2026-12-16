@@ -9,50 +9,24 @@ const Classroom = require("../classroom/classroom.model");
  * @returns {Object} { storeData, error }
  */
 function validateStoreData(body, requireAllFields = false) {
-  const {
-    classroomId,
-    studentId,
-    shopName,
-    storeDescription,
-    storeLocation,
-    profileType,
-    variables,
-    imageUrl,
-  } = body;
-
-  if (!classroomId) {
-    return { error: "classroomId is required" };
-  }
-
-  if (requireAllFields) {
-    if (!studentId) {
-      return { error: "studentId is required" };
-    }
-    if (!shopName) {
-      return { error: "shopName is required" };
-    }
-    if (!storeDescription) {
-      return { error: "storeDescription is required" };
-    }
-    if (!storeLocation) {
-      return { error: "storeLocation is required" };
-    }
-    if (!profileType) {
-      return { error: "profileType is required" };
+  const { classroomId, ...storeData } = body;
+  if (!classroomId) return { error: "classroomId is required" };
+  for (const [key, value] of Object.entries(storeData)) {
+    if (
+      !["studentId", "shopName", "storeDescription", "imageUrl"].includes(
+        key,
+      ) ||
+      (typeof value !== "string" && !(key === "imageUrl" && value === null))
+    ) {
+      return { error: "Invalid store field: " + key };
     }
   }
-
-  return {
-    storeData: {
-      studentId,
-      shopName,
-      storeDescription,
-      storeLocation,
-      profileType,
-      variables,
-      imageUrl,
-    },
-  };
+  if (
+    requireAllFields &&
+    (!storeData.shopName?.trim() || !storeData.storeDescription?.trim())
+  )
+    return { error: "Store name and description are required" };
+  return { storeData };
 }
 
 /**
@@ -61,21 +35,33 @@ function validateStoreData(body, requireAllFields = false) {
  * @param {string} userId - User ID
  * @returns {Promise<Object>} { classroom, organizationId, error }
  */
-async function verifyEnrollmentAndGetContext(classroomId, userId) {
+async function verifyEnrollmentAndGetContext(
+  classroomId,
+  userId,
+  organization,
+) {
   // Verify user is enrolled in class
-  const isEnrolled = await Enrollment.isUserEnrolled(classroomId, userId);
+  const isEnrolled = await Enrollment.findOne({
+    classroomId,
+    userId,
+    organization,
+    isRemoved: false,
+  })
+    .select("studentId")
+    .lean();
 
   if (!isEnrolled) {
     return { error: "User is not enrolled in this class" };
   }
 
   // Get organization from class
-  const classDoc = await Classroom.findById(classroomId);
+  const classDoc = await Classroom.findOne({ _id: classroomId, organization });
   if (!classDoc) {
     return { error: "Class not found" };
   }
 
   return {
+    studentId: isEnrolled.studentId,
     classroom: classDoc,
     organizationId: classDoc.organization,
   };
@@ -102,7 +88,8 @@ exports.createStore = async function (req, res) {
     // Verify enrollment and get context
     const context = await verifyEnrollmentAndGetContext(
       classroomId,
-      member._id
+      member._id,
+      req.organization._id,
     );
     if (context.error) {
       return res
@@ -112,13 +99,14 @@ exports.createStore = async function (req, res) {
         });
     }
 
+    if (context.studentId) storeData.studentId = context.studentId;
     // Create profile (uses updateStore internally which now handles upsert)
     const profile = await Profile.createStore(
       classroomId,
       member._id,
       storeData,
       context.organizationId,
-      clerkUserId
+      clerkUserId,
     );
 
     res.status(201).json({
@@ -160,7 +148,8 @@ exports.updateStore = async function (req, res) {
     // Verify enrollment and get context
     const context = await verifyEnrollmentAndGetContext(
       classroomId,
-      member._id
+      member._id,
+      req.organization._id,
     );
     if (context.error) {
       return res
@@ -170,13 +159,14 @@ exports.updateStore = async function (req, res) {
         });
     }
 
+    if (context.studentId) storeData.studentId = context.studentId;
     // Update or create profile using static method (upsert)
     const profile = await Profile.updateStore(
       classroomId,
       member._id,
       storeData,
       context.organizationId,
-      clerkUserId
+      clerkUserId,
     );
 
     res.json({
@@ -223,7 +213,9 @@ exports.getStore = async function (req, res) {
         .select("studentId")
         .lean(),
     ]);
-    const memberStudentId = enrollment?.studentId || "";
+    if (!enrollment)
+      return res.status(403).json({ error: "Not enrolled in this classroom" });
+    const memberStudentId = enrollment.studentId || "";
 
     if (!profile) {
       return res.status(200).json({ data: null, memberStudentId });
@@ -254,7 +246,7 @@ exports.getStudentStore = async function (req, res) {
     await Classroom.validateAdminAccess(
       classroomId,
       clerkUserId,
-      organizationId
+      organizationId,
     );
 
     // Get profile with current details using static method

@@ -19,7 +19,6 @@ Module._load = function(request, parent, isMain) {
   if (request.endsWith('.ttf?url')) return { __esModule: true, default: '/font.ttf' };
   if (name === path.join(root, 'services/challenge')) return { __esModule: true, default: { getById: service('challenge', () => challenge) } };
   if (name === path.join(root, 'services/outcome')) return { __esModule: true, default: { getOutcome: service('outcome', () => outcome) } };
-  if (name === path.join(root, 'services/profileType')) return { __esModule: true, default: { getAll: service('profiles', () => []) } };
   if (name === path.join(root, 'services/variableDefinition')) return { __esModule: true, default: { getAll: service('definitions', () => []) } };
   if (name === path.join(root, 'utils/challengeResultsPdf')) return { createChallengeResultsPdf: (report) => {
     rendered = report;
@@ -32,7 +31,7 @@ const { downloadChallengeResultsPdf } = require('../../apps/web/src/services/cha
 const classroom = { _id: 'class', name: 'Business', automationSettings: { timezone: 'America/Chicago' } };
 test.beforeEach(() => {
   calls = []; saved = []; rendered = null; failure = null; fontFailure = false;
-  challenge = { _id: 'challenge', classroomId: 'class', title: 'Fresh saved title', isClosed: true, automationStatus: 'processed', stats: { totalEnrolled: 2, submittedCount: 2, missingCount: 0, storeTypeStats: {} } };
+  challenge = { _id: 'challenge', classroomId: 'class', title: 'Fresh saved title', isClosed: true, automationStatus: 'processed', stats: { totalEnrolled: 2, submittedCount: 2, missingCount: 0, classroomStats: {} } };
   outcome = { notes: 'Fresh saved outcome', hiddenNotes: '' };
 });
 test.after(() => { Module._load = load; global.fetch = originalFetch; global.window = originalWindow; });
@@ -43,7 +42,7 @@ test('fetches saved data and initiates one PDF download', async () => {
   assert.equal(rendered.outcomeNotes, 'Fresh saved outcome');
   assert.deepEqual(calls, [
     ['challenge', 'challenge', 'admin'], ['outcome', 'challenge'],
-    ['profiles', 'admin', { classroomId: 'class' }], ['definitions', 'class', 'outcome', 'challenge'],
+    ['definitions', 'class', 'outcome', 'challenge'],
   ]);
   assert.equal(saved.length, 1);
   assert.match(saved[0][0], /^Fresh-saved-title-results-\d{4}-\d{2}-\d{2}\.pdf$/);
@@ -68,7 +67,7 @@ test('null outcome and missing debrief still produce a usable report', async () 
 });
 
 test('request, font, rendering, and download failures propagate without success', async () => {
-  for (const stage of ['challenge', 'outcome', 'profiles', 'definitions', 'renderer', 'save']) {
+  for (const stage of ['challenge', 'outcome', 'definitions', 'renderer', 'save']) {
     failure = stage;
     await assert.rejects(downloadChallengeResultsPdf('challenge', classroom));
     assert.equal(saved.length, 0);

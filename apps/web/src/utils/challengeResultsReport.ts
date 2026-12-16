@@ -1,7 +1,6 @@
 import type { Challenge, TeacherDebrief } from "../types/challenge";
 import type { Classroom } from "../types/classroom";
 import type { Outcome } from "../types/outcome";
-import type { ProfileType } from "../types/profileType";
 import type { VariableDefinition } from "../types/variableDefinition";
 import { formatMetricValue, sortMetricDefinitions } from "./formatMetric";
 import { getChallengeResultState } from "./challengeStatus";
@@ -68,27 +67,15 @@ function debriefSections(debrief?: TeacherDebrief): ReportSection[] {
   for (const [title, items] of lists) {
     if (items?.length) sections.push({ title, paragraphs: items.map(item => `• ${item}`) });
   }
-  for (const profile of debrief.profileTypeSummaries ?? []) {
-    sections.push({
-      title: `${profile.label} - teaching summary`,
-      paragraphs: [
-        `${profile.participantCount} results. ${profile.summary}`,
-        ...(profile.strengths ?? []).map(item => `Strength: ${item}`),
-        ...(profile.risks ?? []).map(item => `Risk: ${item}`),
-        ...(profile.recommendedFocus ?? []).map(item => `Recommended focus: ${item}`),
-      ],
-    });
-  }
   return sections;
 }
 
 export function buildChallengeResultsReport({
-  challenge, classroom, outcome, profileTypes, outcomeDefinitions, now = new Date(),
+  challenge, classroom, outcome, outcomeDefinitions, now = new Date(),
 }: {
   challenge: Challenge;
   classroom: Classroom;
   outcome: Outcome | null;
-  profileTypes: ProfileType[];
   outcomeDefinitions: VariableDefinition[];
   now?: Date;
 }): ChallengeResultsReport {
@@ -107,11 +94,6 @@ export function buildChallengeResultsReport({
   const title = challenge.title || "Challenge";
   const slug = title.normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100) || "challenge";
-  const labels = new Map<string, string>();
-  for (const profile of profileTypes) {
-    labels.set(profile.key, profile.label);
-    labels.set(profile._id, profile.label);
-  }
   const metrics = sortMetricDefinitions(
     (stats.metricDefinitions ?? classroom.metricDefinitions ?? [])
       .filter(def => def.dataType === "number" && def.isActive !== false),
@@ -137,8 +119,8 @@ export function buildChallengeResultsReport({
       ["Submitted", displayValue(stats.submittedCount)],
       ["Missing", displayValue(stats.missingCount)],
     ],
-    profiles: Object.entries(stats.storeTypeStats ?? {}).map(([key, profile]) => ({
-      label: labels.get(key) || key,
+    profiles: [stats.classroomStats].filter(Boolean).map((profile) => ({
+      label: "Classroom",
       count: displayValue(profile.count),
       metrics: metrics.map(def => [def.label,
         formatMetricValue(profile.totals?.[def.key], def),

@@ -1,6 +1,8 @@
 import TokenHandler from "./base";
 import { API_HOST, API_VERSION } from "../config";
 import axios from "axios";
+import { authenticatedRequest } from "./authenticatedRequest";
+import { withRequestDeadline } from "../utils/requestDeadline";
 import type {
   AdminDashboardResponse,
   StudentDashboardResponse,
@@ -38,27 +40,30 @@ async function create(data: {
 
 async function getAdminDashboard(
   classroomId: string,
+  signal?: AbortSignal,
 ): Promise<AdminDashboardResponse> {
-  const response = await axios.get<AdminDashboardResponse>(
-    `${API_HOST}/${API_VERSION}/admin/class/${classroomId}/dashboard`,
-    {
-      headers: await TokenHandler.getHeaders(),
-    },
+  const response = await withRequestDeadline(
+    (requestSignal) => authenticatedRequest((headers) =>
+      axios.get<AdminDashboardResponse>(
+        `${API_HOST}/${API_VERSION}/admin/class/${classroomId}/dashboard`,
+        { headers, signal: requestSignal },
+      ), requestSignal),
+    signal,
   );
   return response.data;
 }
 
 async function getStudentDashboard(
   classroomId: string,
+  signal?: AbortSignal,
 ): Promise<StudentDashboardResponse> {
-  const response = await axios.get<{
-    success: boolean;
-    data: StudentDashboardResponse;
-  }>(
-    `${API_HOST}/${API_VERSION}/student/class/${classroomId}/dashboard`,
-    {
-      headers: await TokenHandler.getHeaders(),
-    },
+  const response = await withRequestDeadline(
+    (requestSignal) => authenticatedRequest((headers) =>
+      axios.get<{ success: boolean; data: StudentDashboardResponse }>(
+        `${API_HOST}/${API_VERSION}/student/class/${classroomId}/dashboard`,
+        { headers, signal: requestSignal },
+      ), requestSignal),
+    signal,
   );
   return response.data.data;
 }
@@ -182,6 +187,10 @@ async function restoreTemplate(
 }
 
 const classroomService = {
+  async semester(classroomId:string,copied=false,signal?:AbortSignal){
+    const res=await axios({url:`${API_HOST}/${API_VERSION}/admin/class/${classroomId}/semester-setup`,method:copied?"POST":"GET",headers:await TokenHandler.getHeaders(),signal});
+    return res.data;
+  },
   create,
   getAdminDashboard,
   getAttention,

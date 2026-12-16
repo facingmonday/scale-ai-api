@@ -48,7 +48,9 @@ if (process.env.NODE_ENV === "production") {
   // In production, log only errors (status codes >= 400)
   // Note: This logs AFTER response is sent, so statusCode will be available
   app.use(
-    morgan("combined", {
+    // Clerk's status/reason distinguish rejected tokens from later role checks.
+    // Record response metadata only; never log session tokens or cookies.
+    morgan(`${morgan.combined} duration_ms=:response-time clerk_auth_status=:res[x-clerk-auth-status] clerk_auth_reason=:res[x-clerk-auth-reason]`, {
       skip: (req, res) => res.statusCode < 400,
       stream: process.stdout, // Explicitly write to stdout
     })
@@ -262,17 +264,6 @@ async function main() {
     for (const org of organizations) {
       try {
         await ClassroomTemplate.copyGlobalToOrganization(org._id, systemUserId);
-        const repairStats =
-          await ClassroomTemplate.repairLegacySellingPricesForOrganization(
-            org._id,
-            systemUserId
-          );
-        if (repairStats.classroomsRepaired > 0) {
-          console.log(
-            `Repaired legacy selling prices for org ${org._id}:`,
-            repairStats
-          );
-        }
         const leaderboardRepairStats =
           await MetricDefinition.backfillLeaderboardConfigurationForOrganization(
             org._id,

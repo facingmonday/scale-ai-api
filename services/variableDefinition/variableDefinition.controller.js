@@ -46,9 +46,9 @@ exports.createVariableDefinition = async function (req, res) {
     }
 
     // Validate appliesTo enum
-    if (!["profile", "profileType", "challenge", "decision", "outcome"].includes(appliesTo)) {
+    if (!["profile", "challenge", "decision", "outcome"].includes(appliesTo)) {
       throw new Error(
-        "appliesTo must be one of: profile, profileType, challenge, decision, outcome",
+        "appliesTo must be one of: profile, challenge, decision, outcome",
       );
     }
 

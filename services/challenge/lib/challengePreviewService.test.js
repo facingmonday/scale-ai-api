@@ -11,7 +11,7 @@ const LedgerEntry = require("../../ledger/ledger.model");
 const MetricDefinition = require("../../metricDefinition/metricDefinition.model");
 const Notification = require("../../notifications/notifications.model");
 const Outcome = require("../../outcome/outcome.model");
-const ProfileType = require("../../profileType/profileType.model");
+const Classroom = require("../../classroom/classroom.model");
 const VariableDefinition = require("../../variableDefinition/variableDefinition.model");
 const previewService = require("./challengePreviewService");
 
@@ -49,15 +49,6 @@ const definitionsByScope = {
       label: "Staff Capacity",
       dataType: "number",
       defaultValue: 4,
-      isActive: true,
-    },
-  ],
-  profileType: [
-    {
-      key: "weeklyRent",
-      label: "Weekly Rent",
-      dataType: "number",
-      defaultValue: 100,
       isActive: true,
     },
   ],
@@ -103,7 +94,6 @@ function stubPreviewConfiguration(t, runSimulation) {
     runAISimulation: LedgerEntry.runAISimulation,
     findMetricDefinitions: MetricDefinition.find,
     findOutcome: Outcome.findOne,
-    getStoreTypesByClassroom: ProfileType.getStoreTypesByClassroom,
     getDefinitionsForScope: VariableDefinition.getDefinitionsForScope,
     applyDefaults: VariableDefinition.applyDefaults,
     filterVariablesByActiveDefinitions:
@@ -122,7 +112,6 @@ function stubPreviewConfiguration(t, runSimulation) {
     LedgerEntry.runAISimulation = originals.runAISimulation;
     MetricDefinition.find = originals.findMetricDefinitions;
     Outcome.findOne = originals.findOutcome;
-    ProfileType.getStoreTypesByClassroom = originals.getStoreTypesByClassroom;
     VariableDefinition.getDefinitionsForScope = originals.getDefinitionsForScope;
     VariableDefinition.applyDefaults = originals.applyDefaults;
     VariableDefinition.filterVariablesByActiveDefinitions =
@@ -151,26 +140,7 @@ function stubPreviewConfiguration(t, runSimulation) {
       };
     },
   });
-  ProfileType.getStoreTypesByClassroom = async () => [
-    {
-      _id: "type-a",
-      key: "mobile",
-      label: "Mobile",
-      description: "Mobile shop",
-      startingBalance: 10000,
-      initialStartupCost: 2000,
-      variables: { weeklyRent: 50 },
-    },
-    {
-      _id: "type-b",
-      key: "indoor",
-      label: "Indoor",
-      description: "Indoor shop",
-      startingBalance: 20000,
-      initialStartupCost: 5000,
-      variables: { weeklyRent: 500 },
-    },
-  ];
+  t.mock.method(Classroom,"findOne",()=>({lean:async()=>({startingCapital:8000,cashRule:"intro_to_business",operatingDefaults:{weeklyRent:50,staffCapacity:4}})}));
   MetricDefinition.find = () => ({
     sort: async () => metricDefinitions,
   });
@@ -243,12 +213,11 @@ function stubPreviewConfiguration(t, runSimulation) {
   };
 }
 
-test("preview runs neutral and punishment cases for every active store type without writes", async (t) => {
+test("preview runs neutral and punishment cases for one shared store without writes", async (t) => {
   let calls = 0;
   const writes = stubPreviewConfiguration(t, async (context) => {
     calls += 1;
     if (
-      context.profile.profileType === "indoor" &&
       context.decision.generation.meta.absentPunishmentLevel
     ) {
       throw new Error("temporary model failure");
@@ -269,10 +238,9 @@ test("preview runs neutral and punishment cases for every active store type with
     organizationId: "organization-id",
   });
 
-  assert.equal(calls, 4);
+  assert.equal(calls, 2);
   assert.equal(result.status, "partial");
-  assert.equal(result.profileTypes.length, 2);
-  assert.equal(result.completedCases, 3);
+  assert.equal(result.completedCases, 1);
   assert.equal(result.failedCases, 1);
   assert.equal(writes.decisionWrites, 0);
   assert.equal(writes.ledgerWrites, 0);
@@ -282,13 +250,9 @@ test("preview runs neutral and punishment cases for every active store type with
   assert.equal(writes.notificationWrites, 0);
   assert.equal(result.assumptions.punishmentLevel, "medium");
   assert.deepEqual(
-    result.profileTypes.map((item) => item.cases.map((entry) => entry.case)),
-    [
-      ["baseline", "absence_penalty"],
-      ["baseline", "absence_penalty"],
-    ],
+    result.cases.map(entry=>entry.case), ["baseline","absence_penalty"],
   );
-  const mobileBaseline = result.profileTypes[0].cases[0];
+  const mobileBaseline = result.cases[0];
   assert.equal(
     mobileBaseline.inputs.startingPosition.find(
       (item) => item.key === "cashBefore",
@@ -343,14 +307,13 @@ test("preview accepts a targeted retry without rerunning other cases", async (t)
   const result = await previewService.runChallengePreview({
     challengeId: "challenge-id",
     organizationId: "organization-id",
-    targets: [{ profileTypeId: "type-b", case: "absence_penalty" }],
+    targets: [{ case: "absence_penalty" }],
   });
 
   assert.equal(calls, 1);
   assert.equal(result.status, "completed");
-  assert.equal(result.profileTypes.length, 1);
-  assert.equal(result.profileTypes[0].profileType.id, "type-b");
-  assert.equal(result.profileTypes[0].cases[0].case, "absence_penalty");
+  assert.equal(result.cases.length, 1);
+  assert.equal(result.cases[0].case, "absence_penalty");
 });
 
 test("preview reports structured partial data when every requested case fails", async (t) => {
@@ -361,13 +324,13 @@ test("preview reports structured partial data when every requested case fails", 
   const result = await previewService.runChallengePreview({
     challengeId: "challenge-id",
     organizationId: "organization-id",
-    targets: [{ profileTypeId: "type-a", case: "baseline" }],
+    targets: [{ case: "baseline" }],
   });
 
   assert.equal(result.status, "partial");
   assert.equal(result.completedCases, 0);
   assert.equal(result.failedCases, 1);
-  assert.equal(result.profileTypes[0].cases[0].error.retryable, true);
+  assert.equal(result.cases[0].error.retryable, true);
 });
 
 test("preview omits the duplicate penalty case when punishment is none", async (t) => {
@@ -396,15 +359,14 @@ test("preview omits the duplicate penalty case when punishment is none", async (
     organizationId: "organization-id",
   });
 
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
   assert.equal(result.assumptions.punishmentLevel, null);
   assert.deepEqual(
-    result.profileTypes.map((item) => item.cases.map((entry) => entry.case)),
-    [["baseline"], ["baseline"]],
+    result.cases.map(entry=>entry.case), ["baseline"],
   );
 });
 
-test("preview rejects an invalid targeted store type before simulation", async (t) => {
+test("preview rejects an invalid target case before simulation", async (t) => {
   let calls = 0;
   stubPreviewConfiguration(t, async () => {
     calls += 1;
@@ -415,7 +377,7 @@ test("preview rejects an invalid targeted store type before simulation", async (
     previewService.runChallengePreview({
       challengeId: "challenge-id",
       organizationId: "organization-id",
-      targets: [{ profileTypeId: "inactive-type", case: "baseline" }],
+      targets: [{case:"invalid"}],
     }),
     (error) => error.statusCode === 400,
   );

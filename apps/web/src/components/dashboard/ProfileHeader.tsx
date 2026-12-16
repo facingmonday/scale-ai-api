@@ -7,7 +7,6 @@ import type { Profile } from "../../types/profile";
 import type { LedgerEntry } from "../../types/ledger";
 import LoadingOverlay from "../LoadingOverlay";
 import MetricsKpiRow from "../Metrics/MetricsKpiRow";
-import { formatProfileType } from "./utils";
 
 const ProfileHeader: React.FC = () => {
   const { activeClassroom } = useAuth();
@@ -70,16 +69,16 @@ const ProfileHeader: React.FC = () => {
   if (!profile) {
     return (
       <div className="card text-center py-8">
-        <h2 className="heading-lg mb-2">No Profile Found</h2>
+        <h2 className="heading-lg mb-2">Create your store</h2>
         <p className="text-text-muted mb-4">
-          You need to create a profile before you can view your dashboard.
+          You need to create a store before you can view your dashboard.
         </p>
         <button
           className="btn-teal"
           onClick={() => navigate("/profile")}
           type="button"
         >
-          Create Profile
+          Create Your Store
         </button>
       </div>
     );
@@ -103,9 +102,6 @@ const ProfileHeader: React.FC = () => {
           <div className="min-w-0 flex-1">
             <div className="text-sm text-text-muted">
               {activeClassroom?.name}
-              {profile.profileType
-                ? ` • ${formatProfileType(profile.profileType)}`
-                : ""}
             </div>
             <h1 className="text-xl md:text-3xl font-semibold truncate mt-2">
               {profile.shopName?.trim() || "Your profile"}

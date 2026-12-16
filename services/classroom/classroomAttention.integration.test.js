@@ -48,8 +48,8 @@ test("attention report scopes every source and checks only five published challe
     { ...scope, classroomId: otherClassroom, title: "Other class", isPublished: true, submissionDeadlineAt: new Date("2026-09-15") },
   ]);
   await Profile.collection.insertMany([
-    { ...scope, userId: goodStudentId, shopName: "Good", profileType: id() },
-    { ...scope, organization: otherOrganization, userId: studentId, shopName: "Wrong org", profileType: id() },
+    { ...scope, userId: goodStudentId, shopName: "Good", storeDescription: "Shop description" },
+    { ...scope, organization: otherOrganization, userId: studentId, shopName: "Wrong org", storeDescription: "Shop description" },
   ]);
   await SeatClaim.collection.insertMany([
     { ...scope, userId: studentId, status: "revoked", claimedAt: joinedAt },

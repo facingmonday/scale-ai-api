@@ -30,10 +30,11 @@ export default function DownloadChallengeResultsButton({ challenge, classroom }:
     }
   };
 
+  if (!available) return null;
+
   return (
     <button type="button" className="btn-outline shrink-0" onClick={() => void download()}
-      disabled={!available || isDownloading} aria-busy={isDownloading}
-      title={available ? undefined : "Available when challenge results are complete"}>
+      disabled={isDownloading} aria-busy={isDownloading}>
       <i className={isDownloading ? "pi pi-spin pi-spinner" : "pi pi-download"} aria-hidden="true" />
       <span role="status">{isDownloading ? "Preparing PDF…" : "Download results PDF"}</span>
     </button>

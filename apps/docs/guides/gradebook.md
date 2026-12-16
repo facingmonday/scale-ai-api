@@ -38,7 +38,7 @@ notifications, or retry/recovery processing.
 
 | Evidence | Effective grade |
 | --- | --- |
-| `MANUAL` decision | Full completion points, even if simulation processing failed |
+| Verified submission or credited historical decision | Full completion points, even if simulation processing failed |
 | Automated decision before deadline | Pending, excluded from current totals |
 | `DEFAULTS`, `AI`, `AI_FALLBACK`, or `FORWARDED_PREVIOUS` after deadline | Zero |
 | Missing decision before deadline | Pending |
@@ -53,8 +53,9 @@ notifications, or retry/recovery processing.
 A student's successful edit of an automated decision becomes `MANUAL` through
 the existing submission behavior. Accepted late submissions earn full credit;
 grading does not change late-submission acceptance or apply simulation penalty
-settings. Decisions without generation metadata retain the legacy convention of
-student participation and are labeled `LEGACY_MANUAL`.
+settings. Older decisions missing both tracking fields retain credit for manual work
+(`LEGACY_MANUAL`) and unknown origin (`LEGACY_UNKNOWN`). A new record with explicit
+null tracking fields cannot earn automatic completion credit from its method alone.
 
 ### Finding a challenge by due date
 
@@ -67,8 +68,9 @@ neither timestamp, an active student's missing work becomes zero when the
 challenge locks or closes. Deadline changes take effect on the next read and
 may return missing work to pending. They never change frozen point maxima.
 
-Student submission time is reported as unknown: the existing `submittedAt` can
-refer to the original automatic record rather than the student's later edit.
+Open **View submission history** for verified save times and answer revisions.
+Older records without student timestamps show unknown time. The original
+`submittedAt` can reflect automated work.
 Unknown enrollment dates are flagged without inventing exemptions. Removed
 students are hidden by default; including them stops new missing-work penalties
 after their removal. An undated closure cannot retrospectively establish a
@@ -207,5 +209,5 @@ history, default settings, both downloads, search, and mobile horizontal scrolli
 
 Future scoring methods should implement the existing points/status contract with
 a new policy version. Rubrics, weighted categories, performance scoring, student
-release, finalized snapshots, Excel, and LMS adapters remain separate from
-submission/simulation execution and are outside this semester's release.
+release, finalized snapshots and direct LMS synchronization remain future work.
+See [Semester Setup](./semester-setup) for the Blackboard file workflow.

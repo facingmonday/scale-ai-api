@@ -8,7 +8,6 @@ export { default as classroomService } from "./classroom";
 export { default as classroomTemplatesService } from "./classroomTemplates";
 export { default as enrollmentService } from "./enrollment";
 export { default as profileService } from "./profile";
-export { default as profileTypeService } from "./profileType";
 export { default as variableDefinitionsService } from "./variableDefinition";
 export { default as metricDefinitionsService } from "./metricDefinition";
 export { default as challengeService } from "./challenge";

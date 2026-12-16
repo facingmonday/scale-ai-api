@@ -13,7 +13,6 @@ import {
   formatMetricValue,
   sortMetricDefinitions,
 } from "../../utils/formatMetric";
-import { formatProfileType } from "./utils";
 import StudentResultExplanation from "../StudentResultExplanation";
 import { aggregateStudentMetrics } from "../../utils/aggregateStudentMetrics";
 
@@ -105,10 +104,6 @@ const StudentDashboardInsights: React.FC<StudentDashboardInsightsProps> = ({
   const latestEntry = latestResult
     ? ({ metrics: latestResult.metrics } as LedgerEntry)
     : null;
-  const profileType =
-    profile?.profileType && typeof profile.profileType === "object"
-      ? profile.profileType.label || profile.profileType.key
-      : formatProfileType(profile?.profileType);
   const statusLabel = dashboard.activeScenario
     ? dashboard.submissionStatus?.completedByStudent ? "Challenge completed" : "Current challenge"
     : "No active challenge";
@@ -148,12 +143,12 @@ const StudentDashboardInsights: React.FC<StudentDashboardInsightsProps> = ({
                 {dashboard.className}
               </div>
               <h1 className="mt-1 truncate text-2xl font-bold text-text-primary md:text-3xl">
-                {profile?.shopName || "Create your student profile"}
+                {profile?.shopName || "Create your store"}
               </h1>
               {!profile ? (
                 <div className="mt-2 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
                   <p className="max-w-xl text-sm text-text-muted">
-                    Set up your shop profile to personalize your dashboard and
+                    Set up your store to personalize your dashboard and
                     participate in class challenges.
                   </p>
                   <button
@@ -161,16 +156,11 @@ const StudentDashboardInsights: React.FC<StudentDashboardInsightsProps> = ({
                     className="btn-teal flex-shrink-0"
                     onClick={() => navigate("/profile")}
                   >
-                    Create Profile
+                    Create Your Store
                   </button>
                 </div>
               ) : (
                 <div className="mt-2 flex flex-wrap gap-2 text-xs text-text-muted">
-                  {profileType && (
-                    <span className="rounded-full bg-ui-surface px-3 py-1 ring-1 ring-ui-border">
-                      {profileType}
-                    </span>
-                  )}
                   {profile.studentId && (
                     <span className="rounded-full bg-ui-surface px-3 py-1 ring-1 ring-ui-border">
                       Student ID {profile.studentId}

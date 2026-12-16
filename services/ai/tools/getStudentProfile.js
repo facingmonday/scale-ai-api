@@ -4,7 +4,7 @@ const Profile = require("../../profile/profile.model");
 
 const getStudentProfile = new FunctionTool({
   name: "get_student_profile",
-  description: "Fetches the student's shop details, including name, location, profile type, and configurations.",
+  description: "Fetches the student's shop details, including name and description.",
   parameters: z.object({
     classroomId: z.string().describe("The ID of the classroom."),
     studentMemberId: z.string().describe("The Member ID of the student."),

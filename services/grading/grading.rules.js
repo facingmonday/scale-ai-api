@@ -19,7 +19,12 @@ function calculateCell({
     ? grading.pointsPossible
     : null;
   const method = decision?.generation?.method || null;
-  const participation = require("../decision/completion").completion(challenge, decision, student, now);
+  const participation = require("../decision/completion").completion(
+    challenge,
+    decision,
+    student,
+    now,
+  );
   const due =
     timestamp(challenge.submissionDeadlineAt) ??
     timestamp(challenge.closeSubmissionsAt);
@@ -67,7 +72,9 @@ function calculateCell({
   if (participation.completedByStudent) {
     cell.automaticPoints = pointsPossible;
     cell.status = "COMPLETED";
-    cell.reasonCode = "STUDENT_SUBMISSION";
+    cell.reasonCode = participation.submissionEvidence.startsWith("LEGACY_")
+      ? participation.submissionEvidence
+      : "STUDENT_SUBMISSION";
   } else if (participation.completionStatus === "NOT_APPLICABLE") {
     cell.status = "NOT_APPLICABLE";
     cell.reasonCode = "OUTSIDE_ENROLLMENT";
@@ -78,9 +85,14 @@ function calculateCell({
       (challenge.isLockedForStudents || challenge.isClosed))
   ) {
     cell.automaticPoints = 0;
-    cell.status = decision ? "AUTOMATED" : "MISSING";
+    cell.status =
+      participation.submissionEvidence === "AUTOMATED"
+        ? "AUTOMATED"
+        : "MISSING";
     cell.reasonCode = decision
-      ? "AUTOMATED_SUBMISSION"
+      ? cell.status === "AUTOMATED"
+        ? "AUTOMATED_SUBMISSION"
+        : "NO_STUDENT_EVIDENCE"
       : challenge.missingSubmissionPolicy === "SKIP"
         ? "SKIPPED"
         : "NO_SUBMISSION";

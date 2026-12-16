@@ -9,7 +9,6 @@ export * from "./base";
 export * from "./classroom";
 export * from "./enrollment";
 export * from "./profile";
-export * from "./profileType";
 export * from "./variableDefinition";
 export * from "./metric";
 export * from "./challenge";

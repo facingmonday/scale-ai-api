@@ -400,7 +400,7 @@ const ScenarioPage: React.FC = () => {
         !challenge.isPublished || isChallengeLockedForStudents(challenge)) {
       if (!profile) {
         globalContext?.showToast?.(
-          "You must create a profile before submitting",
+          "You must create a store before submitting",
           "error"
         );
       }
@@ -716,10 +716,10 @@ const ScenarioPage: React.FC = () => {
                   <Alert
                     variant="warning"
                     title="Profile Required"
-                    message="You must create a profile before you can submit a challenge."
+                    message="You must create a store before you can submit a challenge."
                     actions={[
                       {
-                        label: "Create Profile",
+                        label: "Create Your Store",
                         onClick: () => navigate("/profile"),
                         variant: "primary",
                       },

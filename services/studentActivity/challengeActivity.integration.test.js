@@ -623,3 +623,22 @@ test("permanent deletion removes tracking and the student's identifiers from cur
   assert.equal(await Event.countDocuments(), 0);
   assert.equal(await View.countDocuments(), 0);
 });
+
+test("committed submission versions are available with no email and with private grade history isolated",async()=>{
+ const f=await fixture();
+ await f.submit();
+ await Decision.updateSubmission(f.classroomId,f.challenge._id,f.userId,{price:6},f.organization,"student");
+ const {history}=require("./submissions");
+ const {GradeAdjustment}=require("../grading/grading.model");
+ await GradeAdjustment.collection.insertOne({...f.scope,history:[{at:new Date(),actor:"staff",mode:"POINTS",points:3,reason:"private reason"}]});
+ const student=await history(f.options,false);
+ assert.deepEqual(student.entries.map(e=>e.answers.variables.price),[0,6]);
+ assert.ok(student.entries.every(e=>!e.receipt&&!e.actor&&!e.answers.defaults));
+ assert.ok(!JSON.stringify(student).includes("private reason"));
+ const admin=await history({...f.options,challengeId:f.challenge._id},true);
+ assert.ok(admin.entries.some(e=>e.reason==="private reason"));
+ assert.ok(admin.entries.some(e=>e.action==="opened"));
+ assert.equal(+admin.first,+student.entries[0].at);
+ assert.equal(+admin.latest,+student.entries[1].at);
+ await assert.rejects(history({...f.options,organizationId:id()},false),/Student not found/);
+});

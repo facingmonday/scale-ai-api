@@ -28,6 +28,10 @@ export interface ClassroomAutomationSettings {
  * Classroom model
  */
 export interface Classroom extends BaseSchema {
+  startingCapital: number;
+  operatingDefaults?: Record<string, number>;
+  cashRule?: string;
+  economicsLocked?: boolean;
   gradingSettings?: { defaultChallengePoints: number };
   name: string;
   description: string;
@@ -38,7 +42,6 @@ export interface Classroom extends BaseSchema {
     challenge: VariableDefinition[];
     decision: VariableDefinition[];
     profile: VariableDefinition[];
-    profileType?: VariableDefinition[];
     outcome?: VariableDefinition[];
   };
   metricDefinitions?: MetricDefinition[];

@@ -51,7 +51,7 @@ These conditions should not change because a student forecasted differently.
 
 The calculation should determine individual results from:
 
-- Profile type and customer fit.
+- Shared demand and operating constraints.
 - Baseline selling price and the student's pricing adjustment.
 - Beginning inventory and accepted replenishment.
 - Production intensity and production capacity.
@@ -111,13 +111,11 @@ Accurately teaching that delay requires an accounts-receivable or pending-cash m
 
 Likewise, a firm supplier commitment may create inventory and cash exposure without immediately becoming a profit-and-loss expense. Make sure the configured metrics can distinguish purchasing, consumption, inventory value, and cash timing before making that distinction central to the challenge.
 
-### 4. Review the profile types
+### 4. Review the shared starting conditions
 
-Before publishing, compare each profile type's:
+Before publishing, verify the classroom defaults for every student.
 
-- Starting balance.
-- Initial startup cost.
-- Opening cash after startup cost.
+- Opening cash equals the template starting capital.
 - Selling price.
 - Direct material cost per finished item.
 - Inventory capacities.
@@ -494,9 +492,9 @@ Before releasing feedback, review:
 - Total expected students, decisions, jobs, and ledgers.
 - Failed or missing jobs.
 - Minimum, maximum, average, and median Net Profit.
-- Results by profile type.
-- Top and bottom performers within each profile type.
-- Whether one profile type dominates regardless of decisions.
+- Classroom averages, medians and ranges.
+- Highest and lowest performers by the configured primary metric.
+- Whether differences in results reflect decisions and prior outcomes.
 - Whether higher prices were rewarded without a demand tradeoff.
 - Whether demand was always above capacity and therefore irrelevant.
 - Whether unexplained costs or sales outliers exist.

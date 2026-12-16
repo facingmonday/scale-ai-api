@@ -181,6 +181,15 @@ async function buildLeaderboardCategory({
  *           type: string
  *         allowAnonymousJoin:
  *           type: boolean
+ *         startingCapital:
+ *           type: number
+ *           readOnly: true
+ *         operatingDefaults:
+ *           type: object
+ *           readOnly: true
+ *         cashRule:
+ *           type: string
+ *           readOnly: true
  *         prompts:
  *           type: array
  *           items:
@@ -282,6 +291,13 @@ async function buildLeaderboardCategory({
  *             $ref: '#/components/schemas/LeaderboardCategory'
  */
 const classroomSchema = new mongoose.Schema({
+  startingCapital: { type: Number, default: 50000, min: 0 },
+  cashRule: { type: String, default: "supply_chain" },
+  operatingDefaults: { type: mongoose.Schema.Types.Mixed, default: {} },
+  rosterReviewCount: Number,
+  inviteCopiedAt: Date,
+  economicsLocked: { type: Boolean, default: false },
+  restoringTemplate: { type: Boolean, default: false, select:false },
   gradingSettings: {
     type: new mongoose.Schema({
       defaultChallengePoints: { type: Number, required: true, validate: validPoints },
@@ -626,7 +642,6 @@ classroomSchema.statics.getStudentDashboard = async function (
       userId: memberId,
       organization: organizationId,
     })
-      .populate("profileType", "key label")
       .lean(),
     MetricDefinition.find({
       classroomId,
@@ -659,7 +674,7 @@ classroomSchema.statics.getStudentDashboard = async function (
   const completedChallengeCount = await Decision.countDocuments({
     classroomId, organization: organizationId, userId: memberId,
     challengeId: { $in: publishedChallenges.map((c) => c._id) },
-    studentSubmittedAt: { $type: "date" },
+    ...require("../decision/completion").submittedQuery,
   });
   const challengeIds = releasedChallenges.map((challenge) => challenge._id);
   const [studentEntries, outcomes] = challengeIds.length
@@ -944,7 +959,7 @@ classroomSchema.statics.generateJoinLink = function (classroomId) {
 /**
  * Get all variable definitions for a classroom, grouped by appliesTo type.
  * Includes classroom-scoped definitions for the new scope set:
- * profile, profileType, challenge, decision, outcome.
+ * profile, challenge, decision, outcome.
  */
 classroomSchema.statics.getAllVariableDefinitionsForClassroom = async function (
   classroomId,
@@ -955,7 +970,6 @@ classroomSchema.statics.getAllVariableDefinitionsForClassroom = async function (
 
   const variableDefinitionsByType = {
     profile: [],
-    profileType: [],
     challenge: [],
     decision: [],
     outcome: [],
@@ -988,70 +1002,6 @@ classroomSchema.statics.getAllMetricDefinitionsForClassroom = async function (
 classroomSchema.statics.getDefaultSubmissionVariableDefinitions = function () {
   // Backward-compat wrapper: canonical defaults live on ClassroomTemplate
   return ClassroomTemplate.getDefaultSubmissionVariableDefinitions();
-};
-
-/**
- * Canonical classroom-scoped profileType variable definitions.
- * @returns {Array} Array of profileType variable definition objects
- */
-classroomSchema.statics.getDefaultStoreTypeVariableDefinitions = function () {
-  // Backward-compat wrapper: canonical defaults live on ClassroomTemplate
-  return ClassroomTemplate.getDefaultStoreTypeVariableDefinitions();
-};
-
-/**
- * Seed classroom-scoped profileType VariableDefinitions + ProfileTypes + VariableValues.
- *
- * - Definitions are classroom-scoped and apply only within this class.
- * - ProfileTypes are classroom-scoped and sourced from STORE_TYPE_PRESETS (key/label/description only).
- * - VariableValues are created for each ProfileType × Definition using definition.defaultValue.
- *   Idempotent: does NOT overwrite existing VariableValues.
- *
- * @param {string} classroomId - Class ID
- * @param {string} organizationId - Organization ID
- * @param {string} clerkUserId - Clerk user ID for createdBy/updatedBy
- * @returns {Promise<Object>} Stats
- */
-classroomSchema.statics.seedStoreTypesAndVariables = async function (
-  classroomId,
-  organizationId,
-  clerkUserId
-) {
-  // Deprecated: seeding is now handled by ClassroomTemplate application.
-  const defaultKey = ClassroomTemplate.GLOBAL_DEFAULT_KEY;
-  let template = await ClassroomTemplate.findOne({
-    organization: organizationId,
-    key: defaultKey,
-    isActive: true,
-  });
-  if (!template) {
-    await ClassroomTemplate.copyGlobalToOrganization(
-      organizationId,
-      clerkUserId
-    );
-    template = await ClassroomTemplate.findOne({
-      organization: organizationId,
-      key: defaultKey,
-      isActive: true,
-    });
-  }
-
-  if (!template) {
-    return {
-      storeTypesCreated: 0,
-      storeTypesSkipped: 0,
-      variableDefinitionsCreated: 0,
-      variableDefinitionsSkipped: 0,
-      variableValuesCreated: 0,
-      variableValuesSkipped: 0,
-    };
-  }
-
-  return await template.applyToClassroom({
-    classroomId,
-    organizationId,
-    clerkUserId,
-  });
 };
 
 /**
@@ -1209,6 +1159,19 @@ classroomSchema.statics.adminRestoreTemplateForClassroom = async function (
     throw new Error("Template not found");
   }
 
+  template.validateEconomics();
+  // Reserve the classroom before clearing definitions. Opening a store takes
+  // the same document lock, so a concurrent enrollment cannot race a restore.
+  const scope = {_id:classroomId, organization:organizationId};
+  const restoring = await this.findOneAndUpdate(
+    {...scope, economicsLocked:{$ne:true}, restoringTemplate:{$ne:true}},
+    {$set:{restoringTemplate:true}}
+  );
+  if (!restoring) throw new Error("Cannot restore a template after a store has opened or during another restore");
+  try {
+    if (await require("../ledger/ledger.model").exists({classroomId,organization:organizationId})) {
+      throw new Error("Cannot restore a template after a store has opened");
+    }
   // 1) Delete all values first (to avoid unique conflicts), then definitions.
   const valuesRes = await VariableValue.deleteMany({
     organization: organizationId,
@@ -1223,7 +1186,6 @@ classroomSchema.statics.adminRestoreTemplateForClassroom = async function (
     classroomId,
   });
 
-  // 2) Apply template (recreates ProfileType defs + ProfileType values; creates other defs too)
   const templateApply = await template.applyToClassroom({
     classroomId,
     organizationId,
@@ -1325,12 +1287,15 @@ classroomSchema.statics.adminRestoreTemplateForClassroom = async function (
       submissionValuesCreated,
     },
   };
+  } finally {
+    await this.updateOne(scope,{$unset:{restoringTemplate:1}});
+  }
 };
 
 /**
  * Delete a classroom and all associated data (cascade delete)
  * Deletes: enrollments, challenges, decisions, outcomes, ledgerEntries,
- *          profiles, profileTypes, variableDefinitions, variableValues, simulationJobs, notifications
+ *          profiles, variableDefinitions, variableValues, simulationJobs, notifications
  *
  * @param {string} classroomId - Classroom ID
  * @param {string} organizationId - Organization ID for validation
@@ -1342,7 +1307,6 @@ classroomSchema.statics.deleteClassroom = async function (
 ) {
   // Lazy load models to avoid circular dependencies
   const Profile = require("../profile/profile.model");
-  const ProfileType = require("../profileType/profileType.model");
   const SimulationJob = require("../job/job.model");
   const VariableValue = require("../variableDefinition/variableValue.model");
   const Notification = require("../notifications/notifications.model");
@@ -1365,7 +1329,6 @@ classroomSchema.statics.deleteClassroom = async function (
     scenarioOutcomesDeleted: 0,
     ledgerEntriesDeleted: 0,
     storesDeleted: 0,
-    storeTypesDeleted: 0,
     variableDefinitionsDeleted: 0,
     variableValuesDeleted: 0,
     metricDefinitionsDeleted: 0,
@@ -1410,9 +1373,6 @@ classroomSchema.statics.deleteClassroom = async function (
   const storesResult = await Profile.deleteMany({ classroomId });
   stats.storesDeleted = storesResult.deletedCount || 0;
 
-  // 8. Delete all profile types for this classroom
-  const storeTypesResult = await ProfileType.deleteMany({ classroomId });
-  stats.storeTypesDeleted = storeTypesResult.deletedCount || 0;
 
   // 9. Delete all variable values for this classroom
   const variableValuesResult = await VariableValue.deleteMany({ classroomId });

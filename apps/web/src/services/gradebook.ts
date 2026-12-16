@@ -14,6 +14,33 @@ const target = (classroomId: string, challengeId: string, studentId?: string) =>
   `${base(classroomId)}/challenges/${encodeURIComponent(challengeId)}${studentId ? `/students/${encodeURIComponent(studentId)}` : ""}`;
 
 export default {
+  async reconciliation(classroomId: string) {
+    const response = await axios.get(base(classroomId) + "/reconciliation", {
+      headers: await TokenHandler.getHeaders(),
+    });
+    return response.data.data;
+  },
+  async blackboard(
+    classroomId: string,
+    table: string[][],
+    mapping: { challengeId: string; column: number }[],
+    digest?: string,
+  ) {
+    const response = await axios.post(
+      base(classroomId) + "/blackboard/" + (digest ? "download" : "preview"),
+      { table, mapping, digest },
+      {
+        headers: await TokenHandler.getHeaders(),
+        responseType: digest ? "text" : "json",
+        timeout: 30000,
+      },
+    );
+    return digest
+      ? new Blob(["\uFEFF", response.data.replace(/^\uFEFF/, "")], {
+          type: "text/csv;charset=utf-8",
+        })
+      : response.data.data;
+  },
   async get(
     classroomId: string,
     filters: GradeFilters,

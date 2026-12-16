@@ -13,6 +13,32 @@ const router = express.Router();
 
 const { requireAuth, checkRole } = require("../../middleware/auth");
 
+/**
+ * @openapi
+ * /v1/admin/class/{classroomId}/semester-setup:
+ *   get:
+ *     summary: Check current semester readiness and progress
+ *     tags: [Classroom]
+ *     security: [{ BearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: classroomId, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: Classroom-scoped results }
+ *       403: { description: Classroom access required }
+ *   post:
+ *     summary: Record invitation link copy and refresh setup
+ *     tags: [Classroom]
+ *     security: [{ BearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: classroomId, required: true, schema: { type: string } }
+ *     responses:
+ *       200: { description: Classroom-scoped results }
+ *       403: { description: Classroom access required }
+ */
+router.route("/:classroomId/semester-setup")
+ .get(requireAuth(),checkRole("org:admin"),require("./semesterSetup").handle)
+ .post(requireAuth(),checkRole("org:admin"),require("./semesterSetup").handle);
+
 // Admin routes - require org:admin role
 // These will be mounted at /v1/admin/class when registered
 

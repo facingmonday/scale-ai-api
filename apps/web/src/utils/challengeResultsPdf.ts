@@ -78,8 +78,8 @@ export function createChallengeResultsPdf(report: ChallengeResultsReport, fonts:
   const firstProfileHeadingHeight = firstProfile
     ? doc.splitTextToSize(`${firstProfile.label} (${firstProfile.count} profiles)`, width).length * 19 + 16
     : 0;
-  heading("Profile type statistics", firstProfileHeadingHeight + 60);
-  if (!report.profiles.length) text("No profile type statistics are available.");
+  heading("Classroom statistics", firstProfileHeadingHeight + 60);
+  if (!report.profiles.length) text("No classroom statistics are available.");
   for (const profile of report.profiles) {
     heading(`${profile.label} (${profile.count} profiles)`, 60);
     if (profile.metrics.length) table(["Metric", "Total", "Average"], profile.metrics);

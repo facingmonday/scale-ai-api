@@ -134,7 +134,7 @@ const ClassroomCreate: React.FC = () => {
 
       globalContext?.showToast?.("Classroom created successfully", "success");
       await setNewActiveClassroom(newClassroom);
-      navigate("/");
+      navigate("/classroom/"+newClassroom._id+"?tab=setup");
     } catch (err) {
       console.error("Failed to create classroom:", err);
       const errorMessage = getErrorMessage(err);
@@ -263,13 +263,10 @@ const ClassroomCreate: React.FC = () => {
                 <div>
                   <h2 className="text-xl font-bold text-text-primary flex items-center gap-2 mb-2">
                     <i className="pi pi-book text-brand-teal" />
-                    Select a Template (Optional)
+                    Choose a Template
                   </h2>
                   <p className="text-sm text-text-muted leading-relaxed">
-                    Classroom templates pre-configure game rules, starting
-                    budgets, weather behavior, and weekly scenarios. Prefilling
-                    these ensures balanced settings right out of the gate,
-                    though you can fully customize them later.
+                    Each template sets the starting capital, shared operating assumptions, and course metrics for the class.
                   </p>
                 </div>
 
@@ -294,20 +291,18 @@ const ClassroomCreate: React.FC = () => {
                       <div className="space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="font-bold text-text-primary text-base">
-                            Standard Setup (No Template)
+                            Supply Chain 101 (default)
                           </span>
                           {selectedTemplateId === "" && (
                             <i className="pi pi-check-circle text-brand-teal text-lg" />
                           )}
                         </div>
                         <p className="text-xs text-text-muted leading-relaxed">
-                          Start with an empty classroom canvas. You will
-                          manually define variables, starting cash, and weekly
-                          game challenges.
+                          Use the default supply chain simulation and shared operating costs.
                         </p>
                       </div>
                       <span className="text-[11px] text-brand-teal font-semibold">
-                        Custom Rules
+                        Starting capital {(classroomTemplates.find(t => t.key === "default_supply_chain_101")?.payload?.startingCapital ?? 50000).toLocaleString("en-US",{style:"currency",currency:"USD"})}
                       </span>
                     </div>
 
@@ -339,9 +334,7 @@ const ClassroomCreate: React.FC = () => {
                             </p>
                           </div>
                           <span className="text-[11px] text-brand-blue font-semibold">
-                            {t.variablesCount
-                              ? `${t.variablesCount} Variables`
-                              : "Pre-Configured Game"}
+                            Starting capital {(t.payload?.startingCapital ?? 50000).toLocaleString("en-US",{style:"currency",currency:"USD"})}
                           </span>
                         </div>
                       );
@@ -546,7 +539,7 @@ const ClassroomCreate: React.FC = () => {
                         <span className="font-bold text-text-primary">
                           {selectedTemplate
                             ? selectedTemplate.label
-                            : "Standard Setup (Blank)"}
+                            : "Supply Chain 101 (default)"}
                         </span>
                       </div>
                       <button

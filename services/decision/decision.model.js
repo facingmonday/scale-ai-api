@@ -94,15 +94,15 @@ const submissionSchema = new mongoose.Schema({
     ref: "Member",
     required: true,
   },
-  studentSubmittedAt: { type: Date, default: null },
-  studentLastSubmittedAt: { type: Date, default: null },
+  studentSubmittedAt: { type: Date, default: function(){ return this.isNew ? null : undefined; } },
+  studentLastSubmittedAt: { type: Date, default: function(){ return this.isNew ? null : undefined; } },
   // Tracks how this decision was created (manual student decision vs automation).
   // NOTE: This is separate from createdBy/updatedBy (which may still be the student).
   generation: {
     method: {
       type: String,
       enum: ["MANUAL", "AI", "FORWARDED_PREVIOUS", "AI_FALLBACK", "DEFAULTS"],
-      default: "MANUAL",
+      default: function(){ return this.isNew ? "MANUAL" : undefined; },
       index: true,
     },
     forwardedFromScenarioId: {
@@ -389,16 +389,9 @@ submissionSchema.statics.createSubmission = async function (
     await decision.save({ session });
   }, { readPreference: "primary", readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } });
 
-  // Return decision with variables populated (auto-loaded via plugin)
-  const createdSubmission = await this.findOne({
-    classroomId,
-    challengeId,
-    userId,
-  });
-  if (createdSubmission) {
-    await this.populateVariablesForMany([createdSubmission]);
-  }
-  return createdSubmission ? createdSubmission.toObject() : null;
+  // Bind the response and email receipt to this commit, even if another
+  // revision is accepted before the response is sent.
+  return { ...decision.toObject(), variables: variablesToSave || {} };
 };
 
 /**
@@ -476,7 +469,7 @@ submissionSchema.statics.updateSubmission = async function (
   // A replica set (or mongos) is required. Never fall back to nontransactional
   // writes: even a partial insert or metadata-save failure must retain old answers.
   // Re-read inside each retry so an omitted challenge answer uses current state.
-  await this.db.transaction(async (session) => {
+  return this.db.transaction(async (session) => {
     const currentDecision = await this.findOne({
       _id: decision._id,
       organization: organizationId,
@@ -546,23 +539,14 @@ submissionSchema.statics.updateSubmission = async function (
     };
     await require("../studentActivity/tracking").recordDecision(currentDecision, variablesToSave, "update", session);
     await currentDecision.save({ session });
+    return { ...currentDecision.toObject(), variables: variablesToSave || {} };
   }, {
     readPreference: "primary",
     readConcern: { level: "snapshot" },
     writeConcern: { w: "majority" },
   });
 
-  // Return decision with variables populated (auto-loaded via plugin)
-  const updatedSubmission = await this.findOne({
-    organization: organizationId,
-    classroomId,
-    challengeId,
-    userId,
-  });
-  if (updatedSubmission) {
-    await this.populateVariablesForMany([updatedSubmission]);
-  }
-  return updatedSubmission ? updatedSubmission.toObject() : null;
+
 };
 
 
@@ -594,7 +578,9 @@ submissionSchema.statics.getSubmissionsByScenario = async function (
   // Variables are automatically included via plugin (already in array format with full definitions)
   return decisions.map((decision) => {
     const submissionObj = decision.toObject();
-    // Ensure legacy decisions (created before generation metadata existed) still expose a method.
+    submissionObj.completedByStudent = require("./completion").hasStudentSubmission(decision);
+    submissionObj.submissionEvidence = require("./completion").evidence(decision);
+    // Preserve the historical display fallback separately from submission evidence.
     const generation =
       submissionObj.generation && typeof submissionObj.generation === "object"
         ? {
@@ -744,7 +730,9 @@ submissionSchema.statics.getSubmission = async function (
   // Explicitly populate variables before returning (post-init hook may not complete in time)
   await this.populateVariablesForMany([decision]);
   const submissionObj = decision.toObject();
-  // Ensure legacy decisions (created before generation metadata existed) still expose a method.
+    submissionObj.completedByStudent = require("./completion").hasStudentSubmission(decision);
+    submissionObj.submissionEvidence = require("./completion").evidence(decision);
+  // Preserve the historical display fallback separately from submission evidence.
   submissionObj.generation =
     submissionObj.generation && typeof submissionObj.generation === "object"
       ? {
@@ -784,7 +772,9 @@ submissionSchema.statics.getSubmissionsByUser = async function (
   // Variables are automatically included via plugin
   return decisions.map((decision) => {
     const submissionObj = decision.toObject();
-    // Ensure legacy decisions (created before generation metadata existed) still expose a method.
+    submissionObj.completedByStudent = require("./completion").hasStudentSubmission(decision);
+    submissionObj.submissionEvidence = require("./completion").evidence(decision);
+    // Preserve the historical display fallback separately from submission evidence.
     submissionObj.generation =
       submissionObj.generation && typeof submissionObj.generation === "object"
         ? {
@@ -801,7 +791,7 @@ submissionSchema.statics.getSubmissionsByUser = async function (
 
 /**
  * Auto-create a Decision for every enrolled student in the class for a published challenge.
- * Uses one LLM call per profileType, then reuses the generated values for all students of that type.
+ * Generate a common fallback from the classroom configuration.
  */
 submissionSchema.statics.autoCreateDecisionsForChallenge = async function ({
   challengeId,
@@ -813,7 +803,6 @@ submissionSchema.statics.autoCreateDecisionsForChallenge = async function ({
   const Enrollment = require("../enrollment/enrollment.model");
   const Profile = require("../profile/profile.model");
   const Member = require("../members/member.model");
-  const ProfileType = require("../profileType/profileType.model");
 
   const {
     model = process.env.AUTO_SUBMISSION_MODEL || "gpt-4o-mini",
@@ -879,11 +868,11 @@ submissionSchema.statics.autoCreateDecisionsForChallenge = async function ({
   );
 
   const profiles = await Profile.find({ classroomId, userId: { $in: studentIds } })
-    .select("userId profileType")
+    .select("userId")
     .lean();
   const storeByUserId = new Map(profiles.map((s) => [s.userId.toString(), s]));
 
-  const studentsByStoreTypeId = new Map();
+  const tasks = [];
   let missingStore = 0;
 
   for (const enrollment of enrollments) {
@@ -893,11 +882,7 @@ submissionSchema.statics.autoCreateDecisionsForChallenge = async function ({
       missingStore += 1;
       continue;
     }
-    const storeTypeId =
-      profile.profileType?.toString?.() || String(profile.profileType);
-    if (!studentsByStoreTypeId.has(storeTypeId))
-      studentsByStoreTypeId.set(storeTypeId, []);
-    studentsByStoreTypeId.get(storeTypeId).push({
+    tasks.push({
       userId: enrollment.userId,
       clerkUserId: clerkByMemberId.get(uid) || clerkUserId,
     });
@@ -905,47 +890,20 @@ submissionSchema.statics.autoCreateDecisionsForChallenge = async function ({
 
   let absentPunishmentLevel = null;
 
-  const generatedByStoreType = new Map();
-  const storeTypeIds = Array.from(studentsByStoreTypeId.keys());
-  const storeTypeDocs = await ProfileType.find({
-    _id: { $in: storeTypeIds },
-    organization: organizationId,
-    isActive: true,
-  });
-  await Promise.all(storeTypeDocs.map((st) => st._loadVariables()));
-  const storeTypeById = new Map(
-    storeTypeDocs.map((st) => [st._id.toString(), st])
-  );
-
-  for (const [storeTypeId] of studentsByStoreTypeId) {
-    const storeTypeDoc = storeTypeById.get(storeTypeId);
-    if (!storeTypeDoc) {
-      throw new Error(`ProfileType not found or inactive: ${storeTypeId}`);
-    }
-    const vars = await this.generateSubmissionVariablesForStoreType({
+  const vars = tasks.length ? await this.generateClassroomDecision({
       classroomId,
-      storeTypeKey: storeTypeDoc.key,
-      storeTypeVariables: storeTypeDoc.variables || {},
       challenge: hydratedScenario,
       organizationId,
       clerkUserId,
       model,
       absentPunishmentLevel,
-    });
-    generatedByStoreType.set(storeTypeId, vars);
-  }
-
-  const tasks = [];
-  for (const [storeTypeId, students] of studentsByStoreTypeId) {
-    for (const s of students) tasks.push({ storeTypeId, ...s });
-  }
+    }) : {};
 
   let created = 0;
   let existing = 0;
   const errors = [];
 
   await mapWithConcurrency(tasks, concurrency, async (task) => {
-    const vars = generatedByStoreType.get(task.storeTypeId);
     try {
       await this.createSubmission(
         classroomId,
@@ -977,7 +935,6 @@ submissionSchema.statics.autoCreateDecisionsForChallenge = async function ({
       }
       errors.push({
         userId: task.userId?.toString?.() || String(task.userId),
-        storeTypeId: task.storeTypeId,
         error: e?.message || String(e),
       });
     }
@@ -989,7 +946,6 @@ submissionSchema.statics.autoCreateDecisionsForChallenge = async function ({
     existing,
     missingStore,
     errors,
-    storeTypeIds: Array.from(studentsByStoreTypeId.keys()),
   };
 };
 
@@ -1003,7 +959,6 @@ submissionSchema.statics.forwardPreviousDecisionsForChallenge = async function (
   punishAbsentStudents,
 }) {
   const Profile = require("../profile/profile.model");
-  const ProfileType = require("../profileType/profileType.model");
 
   const challenge = await Challenge.findOne({
     _id: challengeId,
@@ -1098,7 +1053,7 @@ submissionSchema.statics.forwardPreviousDecisionsForChallenge = async function (
             classroomId,
             userId,
           })
-            .select("profileType")
+            .select("_id")
             .lean();
 
           if (!profile) {
@@ -1111,31 +1066,13 @@ submissionSchema.statics.forwardPreviousDecisionsForChallenge = async function (
             continue;
           }
 
-          const storeTypeDoc = await ProfileType.findOne({
-            _id: profile.profileType,
-            organization: organizationId,
-            isActive: true,
-          });
-          if (!storeTypeDoc) {
-            missingPrevious += 1;
-            errors.push({
-              userId: userId.toString(),
-              error:
-                "No previous decision found and no profileType found for AI fallback",
-            });
-            continue;
-          }
-          await storeTypeDoc._loadVariables();
-
           const hydratedScenario = await Challenge.getScenarioById(
             challengeId,
             organizationId
           );
 
-          const aiVars = await this.generateSubmissionVariablesForStoreType({
+          const aiVars = await this.generateClassroomDecision({
             classroomId,
-            storeTypeKey: storeTypeDoc.key,
-            storeTypeVariables: storeTypeDoc.variables || {},
             challenge: hydratedScenario,
             organizationId,
             clerkUserId,
@@ -1432,13 +1369,11 @@ submissionSchema.statics.useDefaultsForDecisions = async function ({
 };
 
 /**
- * Generate a fully-filled decision variables object for a given profileType + challenge.
+ * Generate a fully-filled decision variables object for a given classroom and challenge.
  * Uses a cheap OpenAI model with structured JSON schema output.
  */
-submissionSchema.statics.generateSubmissionVariablesForStoreType = async function ({
+submissionSchema.statics.generateClassroomDecision = async function ({
   classroomId,
-  storeTypeKey,
-  storeTypeVariables,
   challenge,
   organizationId,
   clerkUserId,
@@ -1460,16 +1395,7 @@ submissionSchema.statics.generateSubmissionVariablesForStoreType = async functio
   const jsonSchema = buildJsonSchemaFromDefinitions(definitions);
 
   const promptPayload = {
-    profileType: storeTypeKey,
-    storeTypeVariables: storeTypeVariables
-      ? {
-        startingBalance: storeTypeVariables.startingBalance,
-        startingInventory: storeTypeVariables.startingInventory,
-        maxDailyCapacity: storeTypeVariables.maxDailyCapacity,
-        weeklyRent: storeTypeVariables.weeklyRent,
-        fulfillmentModel: storeTypeVariables.fulfillmentModel,
-      }
-      : null,
+    classroom: require("../classroomTemplate/economics").sharedProfile(await require("../classroom/classroom.model").findOne({_id:classroomId, organization:organizationId}).lean()),
     challenge: challenge
       ? {
         title: challenge.title,

@@ -6,7 +6,6 @@ import { useAuth } from "../../../context/AuthContext";
 import decisionService from "../../../services/decision";
 import challengeService from "../../../services/challenge";
 import enrollmentService from "../../../services/enrollment";
-import profileTypeService from "../../../services/profileType";
 import LoadingOverlay from "../../../components/LoadingOverlay";
 import { DataTable } from "primereact/datatable";
 import { Column } from "primereact/column";
@@ -17,7 +16,6 @@ import type {
 } from "../../../types/decision";
 import type { Challenge } from "../../../types/challenge";
 import type { Member } from "../../../types/member";
-import type { ProfileType } from "../../../types/profileType";
 import ExportDialog from "../../../components/ExportDialog";
 import { getDecisionGenerationMethodLabel } from "@/constants";
 
@@ -27,7 +25,6 @@ type SubmissionWithProcessingStatus = SubmissionWithMember & {
   profile?: {
     shopName?: string;
     studentId?: string;
-    profileType?: string;
   };
   ledger?: {
     metrics?: Record<string, unknown>;
@@ -76,7 +73,6 @@ const Decisions: React.FC = () => {
   const [rows, setRows] = useState(25);
 
   const [processingStatusFilter, setProcessingStatusFilter] = useState<string>("");
-  const [storeTypeFilter, setStoreTypeFilter] = useState<string>("");
   
   // Autocomplete filters (only updated when item is selected)
   const [selectedScenario, setSelectedScenario] = useState<Challenge | null>(null);
@@ -101,10 +97,6 @@ const Decisions: React.FC = () => {
   const [studentIds, setStudentIds] = useState<string[]>([]);
   const [filteredStudentIds, setFilteredStudentIds] = useState<string[]>([]);
   
-  // Profile type options
-  const [storeTypeOptions, setStoreTypeOptions] = useState<Array<{ label: string; value: string }>>([
-    { label: "All Profile Types", value: "" },
-  ]);
   
   // Sorting state
   const [completionFilter, setCompletionFilter] = useState("");
@@ -162,12 +154,7 @@ const Decisions: React.FC = () => {
         
         // Processing status filter (only if value is a non-empty string)
         if (processingStatusFilter && typeof processingStatusFilter === "string" && processingStatusFilter.trim() !== "") {
-          filters.push({ field: "processingStatus", operator: "eq", value: processingStatusFilter });
-        }
-        
-        // Profile type filter (only if value is a non-empty string)
-        if (storeTypeFilter && typeof storeTypeFilter === "string" && storeTypeFilter.trim() !== "") {
-          filters.push({ field: "profile.profileType", operator: "eq", value: storeTypeFilter });
+          filters.push({field:"processingStatus", operator:"eq", value:processingStatusFilter});
         }
         
         let backendSortField = sortField;
@@ -196,7 +183,7 @@ const Decisions: React.FC = () => {
         if (!silent) setIsLoading(false);
       }
     },
-    [activeClassroom, first, rows, completionFilter, storeTypeFilter, selectedScenario, selectedStudent, selectedStudentId, processingStatusFilter, sortField, sortOrder]
+    [activeClassroom, first, rows, completionFilter, selectedScenario, selectedStudent, selectedStudentId, processingStatusFilter, sortField, sortOrder]
   );
 
   // Fetch challenges for autocomplete
@@ -312,45 +299,12 @@ const Decisions: React.FC = () => {
     void fetchRosterData();
   }, [activeClassroom?._id]);
 
-  // Fetch profile types for filter dropdown
-  useEffect(() => {
-    const fetchStoreTypes = async () => {
-      if (!activeClassroom?._id) return;
-
-      try {
-        const storeTypesResponse = await profileTypeService.getAll("admin", {
-          classroomId: activeClassroom._id,
-        });
-        const storeTypesList = (storeTypesResponse?.data ?? storeTypesResponse ?? []) as ProfileType[];
-        const validStoreTypes = Array.isArray(storeTypesList) ? storeTypesList : [];
-
-        // Transform profile types into dropdown options, using _id as value
-        const options = [
-          { label: "All Profile Types", value: "" },
-          ...validStoreTypes.map((profileType) => ({
-            label: profileType.label || profileType.key || "",
-            value: profileType._id || "",
-          })).filter((option) => option.value && option.label), // Filter out invalid options
-        ];
-
-        setStoreTypeOptions(options);
-      } catch (err) {
-        console.error("Failed to fetch profile types:", err);
-        // Keep the default "All Profile Types" option on error
-        setStoreTypeOptions([{ label: "All Profile Types", value: "" }]);
-      }
-    };
-
-    void fetchStoreTypes();
-  }, [activeClassroom?._id]);
-
   // Track previous filter values to detect filter changes (not pagination changes)
   const prevFiltersRef = useRef<{
     selectedScenario: Challenge | null;
     selectedStudent: Member | null;
     selectedStudentId: string;
     processingStatusFilter: string;
-    storeTypeFilter: string;
     sortField: string;
     sortOrder: "asc" | "desc";
   } | null>(null);
@@ -364,7 +318,6 @@ const Decisions: React.FC = () => {
         selectedStudent,
         selectedStudentId,
         processingStatusFilter,
-        storeTypeFilter,
         sortField,
         sortOrder,
       };
@@ -372,12 +325,11 @@ const Decisions: React.FC = () => {
     }
 
     // Check if filters/sort changed
-    const filtersChanged = 
+    const filtersChanged =
       prevFiltersRef.current.selectedScenario !== selectedScenario ||
       prevFiltersRef.current.selectedStudent !== selectedStudent ||
       prevFiltersRef.current.selectedStudentId !== selectedStudentId ||
       prevFiltersRef.current.processingStatusFilter !== processingStatusFilter ||
-      prevFiltersRef.current.storeTypeFilter !== storeTypeFilter ||
       prevFiltersRef.current.sortField !== sortField ||
       prevFiltersRef.current.sortOrder !== sortOrder;
 
@@ -389,19 +341,18 @@ const Decisions: React.FC = () => {
         selectedStudent,
         selectedStudentId,
         processingStatusFilter,
-        storeTypeFilter,
         sortField,
         sortOrder,
       };
     }
-  }, [selectedScenario, selectedStudent, selectedStudentId, processingStatusFilter, storeTypeFilter, sortField, sortOrder]);
+  }, [selectedScenario, selectedStudent, selectedStudentId, processingStatusFilter, sortField, sortOrder]);
 
   // Fetch decisions when filters, pagination, or sort change
   useEffect(() => {
     if (!activeClassroom?._id) return;
     void fetchSubmissions();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeClassroom, first, rows, completionFilter, storeTypeFilter, selectedScenario, selectedStudent, selectedStudentId, processingStatusFilter, sortField, sortOrder]);
+  }, [activeClassroom, first, rows, completionFilter, selectedScenario, selectedStudent, selectedStudentId, processingStatusFilter, sortField, sortOrder]);
 
   const handleExport = async () => {
     // Export functionality removed since it requires challengeId
@@ -428,14 +379,12 @@ const Decisions: React.FC = () => {
     }
   };
 
-  // Check if any filters are active
   const hasActiveFilters = Boolean(
-    completionFilter ||
     selectedScenario ||
     selectedStudent ||
     selectedStudentId ||
-    processingStatusFilter ||
-    storeTypeFilter
+    completionFilter ||
+    processingStatusFilter
   );
 
   // Debounce timers for autocomplete searches
@@ -882,28 +831,6 @@ const Decisions: React.FC = () => {
                       />
                     </div>
                     <CompletionFilter value={completionFilter} onChange={(v) => { setFirst(0); setCompletionFilter(v); }} />
-                    <div className="min-w-[200px]">
-                      <label
-                        htmlFor="profile-type-filter"
-                        className="block text-sm font-medium mb-2"
-                      >
-                        Profile Type
-                      </label>
-                      <Dropdown
-                        id="profile-type-filter"
-                        value={storeTypeFilter}
-                        options={storeTypeOptions}
-                        onChange={(e) => {
-                          // Extract the value from the option object if it's an object, otherwise use the value directly
-                          const selectedValue = typeof e.value === "object" && e.value !== null && "value" in e.value
-                            ? e.value.value
-                            : e.value;
-                          setStoreTypeFilter(selectedValue || "");
-                        }}
-                        placeholder="Filter by profile type"
-                        className="w-full"
-                      />
-                    </div>
                     <div className="min-w-[200px]">
                       <label
                         htmlFor="status-filter"

@@ -27,12 +27,11 @@ test("buildInitialMetrics mirrors Week 0 defaults and opening cash", () => {
       { key: "open", dataType: "boolean", defaultInitialValue: null },
       { key: "note", dataType: "string", defaultInitialValue: null },
     ],
-    { startingBalance: 50000, initialStartupCost: 45000 },
+    {startingCapital:50000},
   );
 
   assert.deepEqual(metrics, {
-    cashBefore: 5000,
-    cashAfter: 5000,
+    cashBefore:50000, cashAfter:50000,
     orders: 0,
     open: false,
     note: "",
@@ -182,12 +181,7 @@ test("buildAISimulationPrompt omits redundant and empty simulation context", () 
       profileId: "profile-id",
       studentId: "student-id",
       shopName: "Test Shop",
-      profileType: "campus-kiosk",
-      storeTypeId: "profile-type-id",
-      storeTypeLabel: "Campus Kiosk",
-      storeTypeDescription: "A compact campus operation.",
-      startingBalance: 50000,
-      initialStartupCost: 13000,
+      storeDescription:"Luxury brand", startingCapital:50000,
       variablesDetailed: { capacity: { value: 40 } },
       capacity: 40,
     },
@@ -238,18 +232,12 @@ test("buildAISimulationPrompt omits redundant and empty simulation context", () 
   const profileEnvelope = envelopes.find(
     (envelope) => envelope?.type === "profile_configuration"
   );
-  assert.deepEqual(profileEnvelope.data.profileType, {
-    key: "campus-kiosk",
-    label: "Campus Kiosk",
-    description: "A compact campus operation.",
-  });
+  assert.equal(profileEnvelope.data.shopName,undefined);
+  assert.equal(profileEnvelope.data.storeDescription,undefined);
   assert.equal(profileEnvelope.data.capacity, 40);
-  assert.equal(profileEnvelope.data.startingBalance, 50000);
-  assert.equal(profileEnvelope.data.initialStartupCost, 13000);
-  assert.equal(profileEnvelope.data.openingCashAfterStartupCost, 37000);
+  assert.equal(profileEnvelope.data.startingCapital, 50000);
   assert.equal(profileEnvelope.data.profileId, undefined);
   assert.equal(profileEnvelope.data.studentId, undefined);
-  assert.equal(profileEnvelope.data.storeTypeId, undefined);
   assert.equal(profileEnvelope.data.variablesDetailed, undefined);
 
   const metricsEnvelope = envelopes.find(
@@ -271,7 +259,7 @@ test("buildAISimulationPrompt omits redundant and empty simulation context", () 
 test("buildAISimulationPrompt applies the configured punishment to default decisions", () => {
   const messages = LedgerEntry.buildAISimulationPrompt(
     [],
-    { profileType: "campus-kiosk" },
+    { startingCapital: 50000 },
     { title: "Test challenge", variables: {} },
     { notes: "Shared outcome", variables: {} },
     {
@@ -297,7 +285,7 @@ test("buildAISimulationPrompt applies the configured punishment to default decis
 test("buildAISimulationPrompt does not punish defaults when punishment is none", () => {
   const messages = LedgerEntry.buildAISimulationPrompt(
     [],
-    { profileType: "campus-kiosk" },
+    { startingCapital: 50000 },
     { title: "Test challenge", variables: {} },
     { notes: "Shared outcome", variables: {} },
     {
@@ -357,7 +345,7 @@ test("buildAISimulationOpenAIRequest preserves outcome documents and separates s
   const { rawMessages, request } =
     await LedgerEntry.buildAISimulationOpenAIRequest(
       {
-        profile: { startingBalance: 50000, initialStartupCost: 20000 },
+        profile: {startingCapital:50000},
         challenge: {
           _id: "challenge-id",
           classroomId: "classroom-id",
@@ -407,9 +395,7 @@ test("buildAISimulationOpenAIRequest preserves outcome documents and separates s
     outcomeEnvelope.data.hiddenNotes,
     "Use 120 realized orders for every student."
   );
-  assert.equal(profileEnvelope.data.startingBalance, 50000);
-  assert.equal(profileEnvelope.data.initialStartupCost, 20000);
-  assert.equal(profileEnvelope.data.openingCashAfterStartupCost, 30000);
+  assert.equal(profileEnvelope.data.startingCapital, 50000);
   assert.ok(
     parseEnvelopes(request.messages).some(
       (envelope) => envelope.type === "global_outcome"
@@ -433,21 +419,9 @@ test("enforceCashContinuity anchors every challenge to prior cashAfter", () => {
   assert.equal(laterResult.cashAfter, 51125);
 });
 
-test("calculateOpeningCash deducts the profile type startup cost once", () => {
-  assert.equal(
-    LedgerEntry.calculateOpeningCash({
-      startingBalance: 50000,
-      initialStartupCost: 20000,
-    }),
-    30000
-  );
-  assert.equal(
-    LedgerEntry.calculateOpeningCash({
-      startingBalance: 50000,
-      initialStartupCost: 45000,
-    }),
-    5000
-  );
+test("opening cash equals the configured capital",()=>{
+  assert.equal(LedgerEntry.calculateOpeningCash({startingCapital:50000}),50000);
+  assert.equal(LedgerEntry.calculateOpeningCash({startingCapital:0}),0);
 });
 
 test("cash continuity uses the prior metrics saved with a batch job", () => {

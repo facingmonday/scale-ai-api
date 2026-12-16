@@ -20,6 +20,8 @@ const rosterSeatSchema = new mongoose.Schema({
     lowercase: true,
     index: true,
   },
+  lmsUsername: { type: String, trim: true, lowercase: true },
+  invitedAt: Date,
   studentId: {
     type: String,
     trim: true,
@@ -62,7 +64,7 @@ rosterSeatSchema.index(
   { classroomId: 1, email: 1 },
   {
     unique: true,
-    partialFilterExpression: { status: { $ne: "revoked" } },
+    partialFilterExpression: { status: { $in: ["reserved","claimed","invalid"] } },
   },
 );
 rosterSeatSchema.index({ organization: 1, classroomId: 1, status: 1 });

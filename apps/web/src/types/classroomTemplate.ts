@@ -1,4 +1,5 @@
 export interface ClassroomTemplate {
+  payload?: { startingCapital: number };
   _id: string;
   key?: string;
   label: string;

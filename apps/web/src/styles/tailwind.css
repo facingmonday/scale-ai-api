@@ -1817,3 +1817,23 @@
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
 }
+
+@media print {
+  body:has(.scale-history) { overflow: visible !important; }
+  body:has(.scale-history) > :not(:has(.scale-history)),
+  .scale-history .p-dialog-header-icons,
+  .scale-history button { display: none !important; }
+  .p-dialog-mask:has(.scale-history), .scale-history, .scale-history .p-dialog-content {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    background: white !important;
+    color: black !important;
+    box-shadow: none !important;
+    transform: none !important;
+  }
+  .scale-history dl > div { break-inside: avoid; }
+}

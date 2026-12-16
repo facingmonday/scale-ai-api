@@ -9,7 +9,7 @@ import { Checkbox } from "primereact/checkbox";
 export type VariableDefinitionsFormValues = {
   label: string;
   description?: string;
-  appliesTo: "profile" | "profileType" | "challenge" | "decision" | "outcome";
+  appliesTo: "profile" | "challenge" | "decision" | "outcome";
   dataType: "number" | "string" | "boolean";
   inputType:
     | "text"
@@ -217,8 +217,7 @@ const VariableDefinitionsForm: React.FC<{ disabled?: boolean }> = ({
             disabled={disabled || !!watch("challengeId")}
             {...register("appliesTo", { required: true })}
           >
-            <option value="profile">Profile</option>
-            <option value="profileType">Profile Type</option>
+
             <option value="challenge">Challenge</option>
             <option value="decision">Decision</option>
             <option value="outcome">Outcome</option>

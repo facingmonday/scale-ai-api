@@ -1,22 +1,10 @@
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import BasicLayout from "../../../components/Layouts/BasicLayout";
 import profileService from "../../../services/profile";
-import profileTypeService from "../../../services/profileType";
 import { useAuth } from "../../../context/AuthContext";
-import VariablesForm from "../../../components/VariablesForm";
-import VariablesDisplay from "../../../components/VariablesDisplay";
 import { Controller, FormProvider, useForm, useWatch } from "react-hook-form";
-import type { StoreWithVariables } from "../../../types/profile";
-import type { VariableDefinitionWithValue } from "../../../types/decision";
-import type { ProfileType as StoreTypeModel } from "../../../types/profileType";
-import { Dropdown } from "primereact/dropdown";
+import type { Profile as ProfileModel } from "../../../types/profile";
 import { useGlobalContext } from "../../../context/GlobalContext";
 import { unwrap, formatCurrency } from "../../../components/dashboard/utils";
 import { getErrorMessage } from "../../../utils";
@@ -29,7 +17,6 @@ import { getInitialStoreStudentId } from "../../../utils/storeProfileDefaults";
 const STORE_FIELD_MAX = {
   studentId: 20,
   shopName: 80,
-  storeLocation: 80,
   storeDescription: 500,
 } as const;
 
@@ -37,18 +24,11 @@ const Profile: React.FC = () => {
   const { activeClassroom } = useAuth();
   const globalContext = useGlobalContext();
   const navigate = useNavigate();
-  const [profile, setStore] = useState<StoreWithVariables | null>(null);
+  const [profile, setStore] = useState<ProfileModel | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [storeVariableDefinitions, setStoreVariableDefinitions] = useState<
-    VariableDefinitionWithValue[]
-  >([]);
-  const [storeTypeVariableDefinitions, setStoreTypeVariableDefinitions] =
-    useState<VariableDefinitionWithValue[]>([]);
-  const [profileTypes, setStoreTypes] = useState<StoreTypeModel[]>([]);
-  const [currentStoreType, setCurrentStoreType] =
-    useState<StoreTypeModel | null>(null);
+  const [hasRosterId, setHasRosterId] = useState(false);
   const [showValidationError, setShowValidationError] = useState(false);
 
   const classroomId = activeClassroom?._id ?? null;
@@ -56,28 +36,17 @@ const Profile: React.FC = () => {
   const form = useForm<{
     studentId: string;
     shopName: string;
-    profileType: string;
     storeDescription: string;
-    storeLocation: string;
     imageUrl?: string;
-    variables: Record<string, unknown>;
   }>({
     defaultValues: {
       studentId: "",
       shopName: "",
-      profileType: "",
       storeDescription: "",
-      storeLocation: "",
       imageUrl: "",
-      variables: {},
     },
     mode: "all",
   });
-
-  // RHF can report `isValid === false` with `errors === {}` when new fields register
-  // after an initial validation pass (they are "unvalidated", not "invalid").
-  // We use this flag to trigger one extra validation after dynamic variable fields mount.
-  const needsPostHydrationValidationRef = useRef(false);
 
   const watchedImageUrl = useWatch({
     control: form.control,
@@ -95,87 +64,11 @@ const Profile: React.FC = () => {
     try {
       // Fetch profile
       const response = await profileService.getStudentStore(classroomId);
-      const next = unwrap(response) as StoreWithVariables | null;
+      const next = unwrap(response) as ProfileModel | null;
       const memberStudentId = response?.memberStudentId as string | undefined;
       setStore(next);
 
-      // Handle profileType - it may be a string (ID) or a populated object
-      let storeTypeId = "";
-      let populatedStoreType: StoreTypeModel | null = null;
-
-      if (next?.profileType) {
-        if (typeof next.profileType === "string") {
-          storeTypeId = next.profileType;
-        } else if (
-          typeof next.profileType === "object" &&
-          next.profileType !== null &&
-          "_id" in next.profileType
-        ) {
-          // ProfileType is populated
-          populatedStoreType = next.profileType as StoreTypeModel;
-          storeTypeId = populatedStoreType._id;
-          setCurrentStoreType(populatedStoreType);
-        }
-      }
-
-      // Get profile variable definitions from activeClassroom
-      const storeDefs = activeClassroom?.variableDefinitions?.profile ?? [];
-
-      // Merge variable definitions with existing profile values
-      // This ensures all definitions are shown, even if profile doesn't exist yet or hasn't filled them out
-      const storeVariables =
-        (next?.variables as Record<string, unknown> | undefined) ?? {};
-
-      // Filter: active defs for creation; active OR key in profile for historical display
-      const storeDefsForForm = storeDefs.filter(
-        (def) =>
-          def.isActive ||
-          Object.prototype.hasOwnProperty.call(storeVariables, def.key)
-      );
-      const variablesWithValues: VariableDefinitionWithValue[] =
-        storeDefsForForm.map((def) => ({
-          ...def,
-          value:
-            storeVariables[def.key] ??
-            def.defaultValue ??
-            (def.dataType === "number" ? 0 : ""),
-        }));
-
-      setStoreVariableDefinitions(variablesWithValues);
-
-      // Get profile type variable definitions from activeClassroom
-      const storeTypeDefs =
-        activeClassroom?.variableDefinitions?.profileType ?? [];
-
-      // Get profile type variables from the populated profileType object
-      const storeTypeVariables =
-        (populatedStoreType?.variables as
-          | Record<string, unknown>
-          | undefined) ?? {};
-
-      // Filter: active defs for creation; active OR key in profileType for historical display
-      const storeTypeDefsForForm = storeTypeDefs.filter(
-        (def) =>
-          def.isActive ||
-          Object.prototype.hasOwnProperty.call(storeTypeVariables, def.key)
-      );
-      const storeTypeVariablesWithValues: VariableDefinitionWithValue[] =
-        storeTypeDefsForForm.map((def) => ({
-          ...def,
-          value:
-            storeTypeVariables[def.key] ??
-            def.defaultValue ??
-            (def.dataType === "number" ? 0 : ""),
-        }));
-
-      setStoreTypeVariableDefinitions(storeTypeVariablesWithValues);
-
-      // Convert to Record format for form
-      const variablesRecord = variablesWithValues.reduce((acc, variable) => {
-        acc[variable.key] = variable.value;
-        return acc;
-      }, {} as Record<string, unknown>);
-
+      setHasRosterId(Boolean(memberStudentId?.trim()));
       form.reset(
         {
           studentId: getInitialStoreStudentId(
@@ -183,17 +76,11 @@ const Profile: React.FC = () => {
             memberStudentId || activeClassroom?.studentId,
           ),
           shopName: next?.shopName || "",
-          profileType: storeTypeId,
           storeDescription: next?.storeDescription || "",
-          storeLocation: next?.storeLocation || "",
           imageUrl: next?.imageUrl || "",
-          variables: variablesRecord,
         },
-        { keepDirty: false }
+        { keepDirty: false },
       );
-      // Trigger validation after dynamic variable fields mount (they register asynchronously
-      // because they're driven by state like `storeVariableDefinitions`).
-      needsPostHydrationValidationRef.current = true;
     } catch (err) {
       console.error("Failed to fetch profile:", err);
       setError("Failed to load profile");
@@ -202,47 +89,11 @@ const Profile: React.FC = () => {
     }
   }, [form, classroomId, activeClassroom]);
 
-  const fetchStoreTypes = useCallback(async () => {
-    if (!classroomId) return;
-    try {
-      const { data } = await profileTypeService.getAll("student", {
-        classroomId,
-      });
-      setStoreTypes(data);
-    } catch (err) {
-      console.error("Failed to fetch profile types:", err);
-    }
-  }, [classroomId]);
-
-  useEffect(() => {
-    if (classroomId) {
-      void fetchStoreTypes();
-    }
-  }, [classroomId, fetchStoreTypes]);
-
   useEffect(() => {
     if (classroomId) {
       void fetchStore();
     }
   }, [classroomId, fetchStore]);
-
-  useEffect(() => {
-    if (isLoading) return;
-    if (!needsPostHydrationValidationRef.current) return;
-
-    // Wait a tick so Controllers in `VariablesForm` have mounted/registered.
-    const timeoutId = setTimeout(() => {
-      void form.trigger();
-      needsPostHydrationValidationRef.current = false;
-    }, 0);
-
-    return () => clearTimeout(timeoutId);
-  }, [
-    form,
-    isLoading,
-    storeVariableDefinitions.length,
-    storeTypeVariableDefinitions.length,
-  ]);
 
   const errorSummary = useMemo(() => {
     const out: string[] = [];
@@ -274,36 +125,25 @@ const Profile: React.FC = () => {
 
       setIsSaving(true);
       try {
-        const profileType = values.profileType.trim();
-        if (!profileType) {
-          globalContext?.showToast?.("Profile type is required", "error");
-          return;
-        }
         if (profile) {
           // Update existing profile
           await profileService.update(cid, {
             studentId: values.studentId.trim(),
             shopName: values.shopName.trim(),
-            profileType,
             storeDescription: values.storeDescription.trim(),
-            storeLocation: values.storeLocation.trim(),
             imageUrl: values.imageUrl,
-            variables: values.variables ?? {},
           });
-          globalContext?.showToast?.("Profile updated successfully", "success");
+          globalContext?.showToast?.("Store updated successfully", "success");
         } else {
           // Create new profile
           await profileService.create({
             classroomId: cid,
             studentId: values.studentId.trim(),
             shopName: values.shopName.trim(),
-            profileType,
             storeDescription: values.storeDescription.trim(),
-            storeLocation: values.storeLocation.trim(),
             imageUrl: values.imageUrl,
-            variables: values.variables ?? {},
           });
-          globalContext?.showToast?.("Profile created successfully", "success");
+          globalContext?.showToast?.("Store created successfully", "success");
         }
         await fetchStore();
         // Navigate back to dashboard after successful save
@@ -319,7 +159,7 @@ const Profile: React.FC = () => {
     () => {
       setShowValidationError(true);
       globalContext?.showToast?.("Please fix the highlighted fields.", "error");
-    }
+    },
   );
 
   const disabled = !form.formState.isValid || isSaving;
@@ -370,7 +210,7 @@ const Profile: React.FC = () => {
             )}
             <div className="flex items-center justify-between mb-4">
               <h1 className="heading-xl">
-                {profile ? "Edit Profile" : "Create Profile"}
+                {profile ? "Edit Your Store" : "Create Your Store"}
               </h1>
               <div className="flex gap-2">
                 <button
@@ -392,26 +232,36 @@ const Profile: React.FC = () => {
                   {isSaving
                     ? "Saving..."
                     : profile
-                    ? "Update Profile"
-                    : "Create Profile"}
+                      ? "Save changes"
+                      : "Create Your Store"}
                 </button>
               </div>
             </div>
 
-            {/* Profile Basic Information */}
+            <section className="card mb-4">
+              <h2 className="heading-md">Starting capital</h2>
+              <p className="my-2 text-3xl font-semibold text-brand-teal">
+                {formatCurrency(activeClassroom?.startingCapital ?? 50000)}
+              </p>
+              <p className="text-sm text-text-muted">
+                Everyone in this classroom starts with the same amount. Editing
+                your store won’t change your balance or inventory.
+              </p>
+            </section>
             <div className="card mb-6">
-              <h2 className="heading-md mb-4">Profile Information</h2>
-              <div className="flex flex-row gap-4">
+              <h2 className="heading-md mb-4">Store details</h2>
+              <div className="flex flex-col gap-4 sm:flex-row">
                 {/* Image on the left */}
-                <div className="w-1/4">
+                <div className="w-full sm:w-1/4">
+                  <p className="label">Store logo (optional)</p>
                   <Image
                     src={
                       watchedImageUrl ||
                       (profile as { imageUrl?: string })?.imageUrl ||
                       ""
                     }
-                    context={`Generate a logo for the profile with the name: ${form.watch(
-                      "shopName"
+                    context={`Generate a logo for the store with the name: ${form.watch(
+                      "shopName",
                     )} and the description: ${form.watch("storeDescription")}`}
                     onAccept={(imageUrl) => {
                       form.setValue("imageUrl", imageUrl, {
@@ -420,64 +270,65 @@ const Profile: React.FC = () => {
                     }}
                   />
                 </div>
-                {/* Profile Name, Type, and Location stacked on the right */}
-                <div className="flex flex-col gap-4 w-3/4">
-                  <div className="flex flex-col w-full">
-                    <label className="label" htmlFor="student-id">
-                      Student ID <span className="text-error">*</span>
-                    </label>
-                    <Controller
-                      name="studentId"
-                      control={form.control}
-                      rules={{
-                        required: "Student ID is required",
-                        maxLength: {
-                          value: STORE_FIELD_MAX.studentId,
-                          message: `Student ID must be ${STORE_FIELD_MAX.studentId} characters or less`,
-                        },
-                        validate: (v) =>
-                          v?.trim().length > 0 || "Student ID is required",
-                      }}
-                      render={({ field }) => (
-                        <input
-                          id="student-id"
-                          type="text"
-                          value={field.value}
-                          onChange={field.onChange}
-                          onBlur={field.onBlur}
-                          className="input"
-                          placeholder="Enter your student ID"
-                          maxLength={STORE_FIELD_MAX.studentId}
-                        />
+                <div className="flex flex-col gap-4 w-full sm:w-3/4">
+                  {!hasRosterId && (
+                    <div className="flex flex-col w-full">
+                      <label className="label" htmlFor="student-id">
+                        Student ID <span className="text-error">*</span>
+                      </label>
+                      <Controller
+                        name="studentId"
+                        control={form.control}
+                        rules={{
+                          required: "Student ID is required",
+                          maxLength: {
+                            value: STORE_FIELD_MAX.studentId,
+                            message: `Student ID must be ${STORE_FIELD_MAX.studentId} characters or less`,
+                          },
+                          validate: (v) =>
+                            v?.trim().length > 0 || "Student ID is required",
+                        }}
+                        render={({ field }) => (
+                          <input
+                            id="student-id"
+                            type="text"
+                            value={field.value}
+                            onChange={field.onChange}
+                            onBlur={field.onBlur}
+                            className="input"
+                            placeholder="Enter your student ID"
+                            maxLength={STORE_FIELD_MAX.studentId}
+                          />
+                        )}
+                      />
+                      {form.formState.errors.studentId && (
+                        <p className="text-error text-sm mt-1">
+                          {form.formState.errors.studentId.message}
+                        </p>
                       )}
-                    />
-                    {form.formState.errors.studentId && (
-                      <p className="text-error text-sm mt-1">
-                        {form.formState.errors.studentId.message}
-                      </p>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   <div className="flex flex-col w-full">
                     <Controller
                       name="shopName"
                       control={form.control}
                       rules={{
-                        required: "Shop name is required",
+                        required: "Store name is required",
                         maxLength: {
                           value: STORE_FIELD_MAX.shopName,
-                          message: `Shop name must be ${STORE_FIELD_MAX.shopName} characters or less`,
+                          message: `Store name must be ${STORE_FIELD_MAX.shopName} characters or less`,
                         },
                         validate: (v) =>
-                          v?.trim().length > 0 || "Shop name is required",
+                          v?.trim().length > 0 || "Store name is required",
                       }}
                       render={({ field }) => (
                         <AITextField
                           id="shop-name"
-                          label="Shop Name"
+                          label="Store name"
                           onChange={field.onChange}
                           value={field.value}
-                          prompt="Generate a shop name for the profile"
+                          prompt="Generate a store name"
                           promptMode="modal"
                           maxLength={STORE_FIELD_MAX.shopName}
                         />
@@ -490,170 +341,27 @@ const Profile: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="flex flex-col w-full">
-                    <div className="flex flex-row gap-4 w-full">
-                      {/* Profile Type Dropdown */}
-                      <div className="flex flex-col flex-2">
-                        <label className="label" htmlFor="profile-type">
-                          Profile Type <span className="text-error">*</span>
-                        </label>
-                        <Controller
-                          name="profileType"
-                          control={form.control}
-                          rules={{ required: "Profile type is required" }}
-                          render={({ field, fieldState }) => {
-                            const storeTypeOptions = profileTypes.map((st) => ({
-                              label: st.label,
-                              value: st._id,
-                            }));
-                            return (
-                              <Dropdown
-                                id="profile-type"
-                                value={field.value}
-                                options={storeTypeOptions}
-                                onChange={(e) => {
-                                  field.onChange(e.value);
-                                  // Update currentStoreType when selection changes
-                                  const selectedStoreType = profileTypes.find(
-                                    (st) => st._id === e.value
-                                  );
-                                  setCurrentStoreType(
-                                    selectedStoreType || null
-                                  );
-                                  // Update profile type variables if we have definitions
-                                  if (selectedStoreType && activeClassroom) {
-                                    const storeTypeDefs =
-                                      activeClassroom?.variableDefinitions
-                                        ?.profileType ?? [];
-                                    const storeTypeVariables =
-                                      (selectedStoreType.variables as
-                                        | Record<string, unknown>
-                                        | undefined) ?? {};
-                                    const storeTypeVariablesWithValues: VariableDefinitionWithValue[] =
-                                      storeTypeDefs.map((def) => ({
-                                        ...def,
-                                        value:
-                                          storeTypeVariables[def.key] ??
-                                          def.defaultValue ??
-                                          (def.dataType === "number" ? 0 : ""),
-                                      }));
-                                    setStoreTypeVariableDefinitions(
-                                      storeTypeVariablesWithValues
-                                    );
-                                  } else {
-                                    setStoreTypeVariableDefinitions([]);
-                                  }
-                                }}
-                                className={`p-dropdown ${
-                                  fieldState.error ? "p-invalid" : ""
-                                }`}
-                                placeholder="Select profile type"
-                                disabled={
-                                  storeTypeOptions.length === 0 ||
-                                  (profile?.ledgerEntries?.length ?? 0) > 1
-                                }
-                              />
-                            );
-                          }}
-                        />
-                        {form.formState.errors.profileType && (
-                          <p className="text-error text-sm mt-1">
-                            {form.formState.errors.profileType.message}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Starting Balance - Read Only */}
-                      <div className="flex flex-col flex-1">
-                        <label className="label" htmlFor="starting-balance">
-                          Starting Balance
-                        </label>
-                        <input
-                          id="starting-balance"
-                          type="text"
-                          value={formatCurrency(
-                            currentStoreType?.startingBalance ?? 0
-                          )}
-                          disabled
-                          className="input disabled:opacity-50 disabled:cursor-not-allowed"
-                          readOnly
-                        />
-                      </div>
-
-                      {/* Initial Startup Cost - Read Only */}
-                      <div className="flex flex-col flex-1">
-                        <label className="label" htmlFor="initial-startup-cost">
-                          Initial Startup Cost
-                        </label>
-                        <input
-                          id="initial-startup-cost"
-                          type="text"
-                          value={formatCurrency(
-                            currentStoreType?.initialStartupCost ?? 0
-                          )}
-                          disabled
-                          className="input disabled:opacity-50 disabled:cursor-not-allowed"
-                          readOnly
-                        />
-                      </div>
-                    </div>
-                    {currentStoreType && (
-                      <div className="flex flex-col gap-4 w-full">
-                        <p className="text-text-muted text-xs font-medium mt-2 pl-2">
-                          Profile Type Description: {currentStoreType.description}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <Controller
-                      name="storeLocation"
-                      control={form.control}
-                      rules={{
-                        maxLength: {
-                          value: STORE_FIELD_MAX.storeLocation,
-                          message: `Profile location must be ${STORE_FIELD_MAX.storeLocation} characters or less`,
-                        },
-                      }}
-                      render={({ field }) => (
-                        <AITextField
-                          id="profile-location"
-                          label="Profile Location"
-                          onChange={field.onChange}
-                          value={field.value}
-                          prompt={`Generate a profile location for the profile with this name: ${form.getValues(
-                            "shopName"
-                          )}`}
-                          promptMode="modal"
-                          maxLength={STORE_FIELD_MAX.storeLocation}
-                        />
-                      )}
-                    />
-                    {form.formState.errors.storeLocation && (
-                      <p className="text-error text-sm mt-1">
-                        {form.formState.errors.storeLocation.message}
-                      </p>
-                    )}
-                  </div>
                   <div>
                     <Controller
                       name="storeDescription"
                       control={form.control}
                       rules={{
+                        validate: (value) =>
+                          Boolean(value.trim()) ||
+                          "Store description is required",
                         maxLength: {
                           value: STORE_FIELD_MAX.storeDescription,
-                          message: `Profile description must be ${STORE_FIELD_MAX.storeDescription} characters or less`,
+                          message: `Store description must be ${STORE_FIELD_MAX.storeDescription} characters or less`,
                         },
                       }}
                       render={({ field }) => (
                         <AITextField
                           id="profile-description"
-                          label="Profile Description"
+                          label="Store description"
                           onChange={field.onChange}
                           value={field.value}
-                          prompt={`Generate a profile description for the profile with this title: ${form.getValues(
-                            "shopName"
+                          prompt={`Generate a store description for this store name: ${form.getValues(
+                            "shopName",
                           )}`}
                           promptMode="modal"
                           multiline
@@ -671,29 +379,6 @@ const Profile: React.FC = () => {
                 </div>
               </div>
             </div>
-
-            {/* Profile Type Variables */}
-            {currentStoreType && storeTypeVariableDefinitions.length > 0 && (
-              <div className="section m-2 mb-6">
-                <VariablesDisplay
-                  variables={storeTypeVariableDefinitions}
-                  title="Profile Type Variables"
-                  description={`Variables for ${currentStoreType.label} profile type.`}
-                />
-              </div>
-            )}
-
-            {/* Profile Variables */}
-            {storeVariableDefinitions.length > 0 && (
-              <div className="section m-2 mb-6">
-                <VariablesForm
-                  variables={storeVariableDefinitions}
-                  readOnly={true}
-                  title="Profile Variables"
-                  description="Configure the variables used for your profile."
-                />
-              </div>
-            )}
 
             {profile && (
               <div className="card">

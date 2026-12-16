@@ -243,7 +243,7 @@ router.delete(
  * /v1/licensing/classrooms/{classroomId}/roster-import:
  *   post:
  *     summary: Import roster
- *     description: Upload student roster for classroom access control. Requires org:admin role.
+ *     description: Submit rows or CSV and optional Blackboard identifiers from the roster preview. Include its digest for stale-preview protection. Dual-file imports require this digest.
  *     tags:
  *       - Licensing
  *     security:
@@ -258,6 +258,30 @@ router.delete(
  *       200:
  *         description: Import log record.
  */
+/**
+ * @openapi
+ * /v1/licensing/classrooms/{classroomId}/roster-import/preview:
+ *   post:
+ *     summary: Preview roster identities, seat availability and changes without writing
+ *     tags: [Licensing]
+ *     security: [{ BearerAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: classroomId, required: true, schema: { type: string } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               csv: { type: string }
+ *               rows: { type: array, items: { type: object, additionalProperties: { type: string } } }
+ *               blackboard: { type: array, items: { type: object, additionalProperties: { type: string } } }
+ *     responses:
+ *       200: { description: Classroom-scoped results }
+ *       403: { description: Classroom access required }
+ */
+router.post("/classrooms/:classroomId/roster-import/preview",requireAuth(),checkRole("org:admin"),controller.previewRoster);
 router.post(
   "/classrooms/:classroomId/roster-import",
   requireAuth(),

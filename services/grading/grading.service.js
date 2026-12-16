@@ -91,6 +91,7 @@ function buildRoster(enrollments, { includeRemoved, search }, profiles = []) {
           [member.firstName, member.lastName].filter(Boolean).join(" ") ||
           "Unnamed student",
         studentNumber: enrollment.studentId || "",
+        lmsUsername: enrollment.lmsUsername || "",
         storeName: stores.get(userId) || "",
         joinedAt,
         isRemoved: !!enrollment.isRemoved,
@@ -107,6 +108,7 @@ function buildRoster(enrollments, { includeRemoved, search }, profiles = []) {
         student.isRemoved = false;
         student.removedAt = null;
         student.studentNumber = enrollment.studentId || student.studentNumber;
+        student.lmsUsername = enrollment.lmsUsername || "";
       } else if (
         student.isRemoved &&
         timestamp(enrollment.removedAt) > timestamp(student.removedAt)
@@ -145,7 +147,9 @@ async function loadContext({
   // Projection-only raw reads avoid variable population and unrelated model hooks.
   const [enrollments, challenges, exclusions, profiles] = await Promise.all([
     Enrollment.find({ ...scope, role: "member" })
-      .select("userId studentId joinedAt createdDate isRemoved removedAt")
+      .select(
+        "userId studentId lmsUsername joinedAt createdDate isRemoved removedAt",
+      )
       .populate({
         path: "userId",
         select: "firstName lastName",

@@ -370,23 +370,23 @@ function createLeaderboardSubmission(id, revenue) {
       _id: `profile-${id}`,
       studentId: `student-${id}`,
       shopName: `Shop ${id}`,
-      profileType: { label: "restaurant" },
+
     },
     ledgerEntryId: { metrics: { revenue } },
   };
 }
 
 test("a sole top performer is not also a lowest performer", async () => {
-  const stats = await Challenge.getStoreTypeStats(
+  const stats = await Challenge.getClassroomStats(
     [createLeaderboardSubmission("decision-1", 100)],
     leaderboardMetricDefinitions
   );
 
   assert.deepEqual(
-    stats.restaurant.winners.map((entry) => entry.decisionId),
+    stats.winners.map((entry) => entry.decisionId),
     ["decision-1"]
   );
-  assert.deepEqual(stats.restaurant.losers, []);
+  assert.deepEqual(stats.losers, []);
 });
 
 test("lowest performers exclude every top performer in a small class", async () => {
@@ -394,12 +394,12 @@ test("lowest performers exclude every top performer in a small class", async () 
     createLeaderboardSubmission(`decision-${index + 1}`, revenue)
   );
 
-  const stats = await Challenge.getStoreTypeStats(
+  const stats = await Challenge.getClassroomStats(
     submissions,
     leaderboardMetricDefinitions
   );
-  const winners = stats.restaurant.winners.map((entry) => entry.decisionId);
-  const losers = stats.restaurant.losers.map((entry) => entry.decisionId);
+  const winners = stats.winners.map((entry) => entry.decisionId);
+  const losers = stats.losers.map((entry) => entry.decisionId);
 
   assert.deepEqual(winners, ["decision-1", "decision-2", "decision-3"]);
   assert.deepEqual(losers, ["decision-5", "decision-4"]);
@@ -420,14 +420,14 @@ test("ascending primary metrics treat the lowest values as winners", async () =>
     },
   ];
 
-  const stats = await Challenge.getStoreTypeStats(submissions, definitions);
+  const stats = await Challenge.getClassroomStats(submissions, definitions);
 
   assert.deepEqual(
-    stats.restaurant.winners.map((entry) => entry.decisionId),
+    stats.winners.map((entry) => entry.decisionId),
     ["decision-2", "decision-3", "decision-1"]
   );
   assert.deepEqual(
-    stats.restaurant.losers.map((entry) => entry.decisionId),
+    stats.losers.map((entry) => entry.decisionId),
     ["decision-4", "decision-5"]
   );
 });

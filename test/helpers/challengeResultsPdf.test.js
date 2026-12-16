@@ -18,15 +18,11 @@ function fixture() {
       stats: {
         totalEnrolled: 20, submittedCount: 18, missingCount: 2, metricDefinitions: metrics,
         decisions: [{ userId: { firstName: 'PRIVATE-STUDENT' } }], missingSubmissions: ['PRIVATE-EMAIL'],
-        storeTypeStats: {
-          cafe: { count: 18, totals: { revenue: 1200.5, margin: 0.25, sales: 0 }, averages: { revenue: 60, margin: 0, sales: 0 },
+          classroomStats: { count: 18, totals: { revenue: 1200.5, margin: 0.25, sales: 0 }, averages: { revenue: 60, margin: 0, sales: 0 },
             winners: [{ userId: 'PRIVATE-WINNER' }], losers: [{ userId: 'PRIVATE-LOSER' }] },
-          'profile-id': { count: 0, totals: {}, averages: {} },
-        },
       },
       teacherDebrief: { status: 'completed', summary: 'Demand exceeded expectations.',
         discussionQuestions: ['How could you prepare for higher demand?'],
-        profileTypeSummaries: [{ label: 'Café', participantCount: 18, summary: 'Strong sales.', strengths: ['Staffing'], risks: ['Stock'], recommendedFocus: ['Forecast demand'] }],
       },
     },
     classroom: { _id: 'class', name: 'Business Simulation', automationSettings: { timezone: 'America/Chicago' } },
@@ -36,7 +32,6 @@ function fixture() {
       { key: 'open', label: 'Open', isActive: true },
       { key: 'missing', label: 'Unset value', isActive: true, defaultValue: 999 },
     ],
-    profileTypes: [{ _id: 'profile-id', key: 'cafe', label: 'Café' }],
     now: new Date('2026-10-15T02:00:00Z'),
   };
 }
@@ -49,7 +44,7 @@ test('summary uses complete aggregate metrics and excludes individual records', 
   assert.deepEqual(report.profiles[0].metrics[1], ['margin', '25.0%', '0.0%']);
   assert.deepEqual(report.profiles[0].metrics[2], ['sales', '0', '0']);
   assert.deepEqual(report.profiles[0].metrics[5], ['missing', '—', '—']);
-  assert.equal(report.profiles[1].label, 'Café');
+  assert.equal(report.profiles[0].label, 'Classroom');
   assert.deepEqual(report.outcomeVariables, [['Temperature', '0'], ['Open', 'No'], ['Unset value', '—'], ['legacy', 'Saved legacy value']]);
   assert.equal(report.filename, 'Cafe-Busy-Week-results-2026-10-14.pdf');
   assert.match(report.generatedAt, /America\/Chicago/);

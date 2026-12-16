@@ -322,37 +322,8 @@ class SimulationWorker {
     );
 
     // Collect variable maps from context, then filter by active definitions.
-    const profileMetadataKeys = [
-      "studentId",
-      "shopName",
-      "profileType",
-      "profileTypeId",
-      "profileTypeLabel",
-      "profileTypeDescription",
-      "profileDescription",
-      "profileLocation",
-      "profileId",
-      "profileId",
-      "profileType",
-      "storeTypeId",
-      "storeTypeLabel",
-      "storeTypeDescription",
-      "storeDescription",
-      "storeLocation",
-      "startingBalance",
-      "initialStartupCost",
-      "currentDetails",
-      "variablesDetailed",
-    ];
-    const profileVariables = {};
-    if (context.profile) {
-      for (const [k, v] of Object.entries(context.profile)) {
-        if (!profileMetadataKeys.includes(k)) profileVariables[k] = v;
-      }
-    }
-
-    const profileId =
-      context.profile?.profileId || context.profile?.profileId || null;
+    const profileVariables = require("../../classroomTemplate/economics").economicInputs(context.profile);
+    const profileId = context.profile?.profileId || null;
 
     const challengeVariables = {
       ...(context.challenge?.variables &&
@@ -411,6 +382,7 @@ class SimulationWorker {
     };
 
     const studentFeedback = await LedgerEntry.generateStudentFeedback({
+      store: await Profile.findOne({classroomId:job.classroomId,userId:job.userId,organization:job.organization}).select("shopName storeDescription").lean(),
       summary: aiResult.summary,
       metrics,
       profileVariables: filtered.profileVariables,

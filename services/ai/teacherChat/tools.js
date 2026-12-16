@@ -7,7 +7,6 @@ const Challenge = require("../../challenge/challenge.model");
 const Decision = require("../../decision/decision.model");
 const Ledger = require("../../ledger/ledger.model");
 const Profile = require("../../profile/profile.model");
-const ProfileType = require("../../profileType/profileType.model");
 const Metric = require("../../metricDefinition/metricDefinition.model");
 const Variable = require("../../variableDefinition/variableValue.model");
 const Definition = require("../../variableDefinition/variableDefinition.model");
@@ -304,7 +303,7 @@ function createTools(scope) {
           .lean(),
         Decision.countDocuments(query),
         Profile.findOne({ ...filter, userId: args.studentId })
-          .select("shopName profileType")
+          .select("shopName storeDescription")
           .lean(),
       ]);
       const rows = await Promise.all(
@@ -343,11 +342,6 @@ function createTools(scope) {
           };
         }),
       );
-      const profileType = profile?.profileType
-        ? await ProfileType.findOne({ ...filter, _id: profile.profileType })
-            .select("key label")
-            .lean()
-        : null;
       const profileVariables = profile
         ? await variables("profile", profile._id)
         : [];
@@ -356,9 +350,7 @@ function createTools(scope) {
           student: person,
           profile: {
             shopName: profile?.shopName,
-            profileType: profileType
-              ? { key: profileType.key, label: profileType.label }
-              : null,
+            storeDescription: profile?.storeDescription,
             variables: profileVariables,
           },
           ...resultPage(rows, total, args),
@@ -582,7 +574,7 @@ function createTools(scope) {
     ],
     [
       "get_round_summary",
-      "Calculate anonymized class and profile-type statistics and decision patterns for a debrief. Includes readiness and metric direction.",
+      "Calculate anonymized class statistics and decision patterns for a debrief. Includes readiness and metric direction.",
       z.object({ challengeId: id }).strict(),
       { challengeId: jsonId },
       ["challengeId"],

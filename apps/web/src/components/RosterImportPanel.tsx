@@ -1,27 +1,26 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import RosterUpload from "./RosterUpload";
+import React, { useEffect, useMemo, useState } from "react";
 import licensingService from "@/services/licensing";
 import type { RosterSeat } from "@/types/licensing";
 
 interface RosterImportPanelProps {
   classroomId: string;
+  refreshKey?: number;
   onImported?: () => void;
 }
 
 const RosterImportPanel: React.FC<RosterImportPanelProps> = ({
   classroomId,
+  refreshKey,
   onImported,
 }) => {
-  const [csv, setCsv] = useState("");
-  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [rosterSeats, setRosterSeats] = useState<RosterSeat[]>([]);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isClearing, setIsClearing] = useState(false);
   const [removingSeatId, setRemovingSeatId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadRosterSeats = async () => {
     if (!classroomId) return;
@@ -36,7 +35,7 @@ const RosterImportPanel: React.FC<RosterImportPanelProps> = ({
 
   const clearRoster = async () => {
     const confirmed = window.confirm(
-      `Clear all ${rosterSeats.length} roster entries? Students who already joined will remain enrolled. This cannot be undone.`
+      `Clear all ${rosterSeats.length} roster entries? Students who already joined will remain enrolled. This cannot be undone.`,
     );
     if (!confirmed) return;
 
@@ -45,9 +44,6 @@ const RosterImportPanel: React.FC<RosterImportPanelProps> = ({
     setMessage(null);
     try {
       const result = await licensingService.clearRoster(classroomId);
-      setCsv("");
-      setSelectedFileName(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
       setMessage(`Cleared ${result.deleted} roster entries.`);
       await loadRosterSeats();
       onImported?.();
@@ -90,99 +86,7 @@ const RosterImportPanel: React.FC<RosterImportPanelProps> = ({
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadRosterSeats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [classroomId]);
-
-  const importRoster = async () => {
-    if (!csv.trim()) return;
-    setIsSubmitting(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const result = await licensingService.importRoster(classroomId, {
-        csv,
-      });
-      setMessage(
-        `Imported ${result.imported} roster rows${
-          result.invalid ? ` (${result.invalid} invalid)` : ""
-        }.`
-      );
-      setCsv("");
-      setSelectedFileName(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      await loadRosterSeats();
-      onImported?.();
-    } catch (e) {
-      console.error("Failed to import roster:", e);
-      setError("Failed to import roster.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) {
-      setSelectedFileName(null);
-      setCsv("");
-      return;
-    }
-
-    setError(null);
-    setMessage(null);
-    setSelectedFileName(file.name);
-    setCsv("");
-
-    const fileExtension = file.name.split(".").pop()?.toLowerCase();
-
-    if (fileExtension === "csv") {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const text = event.target?.result;
-        if (typeof text === "string") {
-          setCsv(text);
-          setMessage("CSV file successfully loaded. Review the contents below and click 'Import Roster'.");
-        }
-      };
-      reader.onerror = () => {
-        setSelectedFileName(null);
-        if (fileInputRef.current) fileInputRef.current.value = "";
-        setError("Failed to read CSV file.");
-      };
-      reader.readAsText(file);
-    } else if (fileExtension === "xlsx" || fileExtension === "xls") {
-      const reader = new FileReader();
-      reader.onload = async (event) => {
-        try {
-          const arrayBuffer = event.target?.result;
-          if (arrayBuffer instanceof ArrayBuffer) {
-            const XLSX = await import("xlsx");
-            const workbook = XLSX.read(arrayBuffer, { type: "array" });
-            const firstSheetName = workbook.SheetNames[0];
-            const worksheet = workbook.Sheets[firstSheetName];
-            const csvContent = XLSX.utils.sheet_to_csv(worksheet);
-            setCsv(csvContent);
-            setMessage("Excel spreadsheet successfully loaded. Review the contents below and click 'Import Roster'.");
-          }
-        } catch (err) {
-          console.error("Error parsing Excel file:", err);
-          setSelectedFileName(null);
-          if (fileInputRef.current) fileInputRef.current.value = "";
-          setError("Failed to parse Excel spreadsheet. Make sure it is not corrupted.");
-        }
-      };
-      reader.onerror = () => {
-        setSelectedFileName(null);
-        if (fileInputRef.current) fileInputRef.current.value = "";
-        setError("Failed to read Excel file.");
-      };
-      reader.readAsArrayBuffer(file);
-    } else {
-      setSelectedFileName(null);
-      setCsv("");
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      setError("Unsupported file format. Please upload a .csv, .xlsx, or .xls file.");
-    }
-  };
+  }, [classroomId, refreshKey]);
 
   const counts = rosterSeats.reduce(
     (acc, seat) => {
@@ -192,7 +96,7 @@ const RosterImportPanel: React.FC<RosterImportPanelProps> = ({
     { reserved: 0, claimed: 0, revoked: 0, invalid: 0 } as Record<
       RosterSeat["status"],
       number
-    >
+    >,
   );
 
   const pageCount = Math.max(1, Math.ceil(rosterSeats.length / pageSize));
@@ -201,7 +105,8 @@ const RosterImportPanel: React.FC<RosterImportPanelProps> = ({
     const start = currentPage * pageSize;
     return rosterSeats.slice(start, start + pageSize);
   }, [currentPage, pageSize, rosterSeats]);
-  const firstVisibleRow = rosterSeats.length === 0 ? 0 : currentPage * pageSize + 1;
+  const firstVisibleRow =
+    rosterSeats.length === 0 ? 0 : currentPage * pageSize + 1;
   const lastVisibleRow = Math.min(
     (currentPage + 1) * pageSize,
     rosterSeats.length,
@@ -244,58 +149,23 @@ const RosterImportPanel: React.FC<RosterImportPanelProps> = ({
         </div>
       </div>
 
+      <RosterUpload
+        classroomId={classroomId}
+        done={(message) => {
+          setMessage(message);
+          void loadRosterSeats();
+          onImported?.();
+        }}
+      />
       <div>
-        <label className="label" htmlFor="roster-file">
-          Select CSV or Excel Spreadsheet (.csv, .xlsx, .xls)
-        </label>
-        <input
-          ref={fileInputRef}
-          id="roster-file"
-          type="file"
-          accept=".csv,.xlsx,.xls"
-          onChange={handleFileChange}
-          className="input py-2 mb-4"
-        />
-      </div>
-
-      <div>
-        <label className="label" htmlFor="roster-csv">
-          Roster Data (CSV Preview)
-        </label>
-        <textarea
-          id="roster-csv"
-          className="input min-h-[180px] font-mono text-sm"
-          value={csv}
-          onChange={(e) => setCsv(e.target.value)}
-          placeholder={"email,studentId,firstName,lastName,section\nstudent@example.edu,S123,Alex,Lee,A"}
-        />
-      </div>
-
-      <div className="flex justify-between gap-3">
         <button
           className="px-4 py-2 rounded border border-red-400/40 text-red-400 hover:bg-red-400/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           disabled={
-            rosterSeats.length === 0 ||
-            isClearing ||
-            isSubmitting ||
-            removingSeatId !== null
+            rosterSeats.length === 0 || isClearing || removingSeatId !== null
           }
           onClick={() => void clearRoster()}
         >
           {isClearing ? "Clearing..." : "Clear Roster"}
-        </button>
-        <button
-          className="btn-teal"
-          disabled={
-            !selectedFileName ||
-            !csv.trim() ||
-            isSubmitting ||
-            isClearing ||
-            removingSeatId !== null
-          }
-          onClick={() => void importRoster()}
-        >
-          {isSubmitting ? "Importing..." : "Import Roster"}
         </button>
       </div>
 
@@ -308,6 +178,7 @@ const RosterImportPanel: React.FC<RosterImportPanelProps> = ({
                 <th className="py-2">Student ID</th>
                 <th className="py-2">Name</th>
                 <th className="py-2">Status</th>
+                <th>Student progress</th>
                 <th className="py-2 text-right">Actions</th>
               </tr>
             </thead>
@@ -317,21 +188,28 @@ const RosterImportPanel: React.FC<RosterImportPanelProps> = ({
                   <td className="py-2">{seat.email}</td>
                   <td className="py-2">{seat.studentId || "-"}</td>
                   <td className="py-2">
-                    {[seat.firstName, seat.lastName].filter(Boolean).join(" ") ||
-                      "-"}
+                    {[seat.firstName, seat.lastName]
+                      .filter(Boolean)
+                      .join(" ") || "-"}
                   </td>
                   <td className="py-2">{seat.status}</td>
+                  <td className="py-2">
+                    {[
+                      seat.invitedAt ? "Invited" : null,
+                      seat.enrolled ? "Enrolled" : null,
+                      seat.storeCreated ? "Store created" : null,
+                      seat.submitted ? "Submitted" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "No activity recorded"}
+                  </td>
                   <td className="py-2 text-right">
                     <button
                       type="button"
                       className="inline-flex items-center justify-center rounded p-1.5 text-red-400 hover:bg-red-400/10 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       aria-label={`Remove ${seat.email} from roster`}
                       title="Remove from roster"
-                      disabled={
-                        isClearing ||
-                        isSubmitting ||
-                        removingSeatId !== null
-                      }
+                      disabled={isClearing || removingSeatId !== null}
                       onClick={() => void removeRosterSeat(seat)}
                     >
                       <i
@@ -350,8 +228,8 @@ const RosterImportPanel: React.FC<RosterImportPanelProps> = ({
           </table>
           <div className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs text-text-muted">
-              Showing {firstVisibleRow}-{lastVisibleRow} of {rosterSeats.length}
-              {" "}roster rows
+              Showing {firstVisibleRow}-{lastVisibleRow} of {rosterSeats.length}{" "}
+              roster rows
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <label className="flex items-center gap-2 text-xs text-text-muted">

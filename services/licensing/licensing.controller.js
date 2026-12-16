@@ -17,7 +17,7 @@ const {
 } = require("../stripe/stripe.webhook.service");
 const StripeCheckoutRecord = require("./stripeCheckoutRecord.model");
 const { PLAN_CATALOG, PLAN_KEYS } = require("./planCatalog");
-const { parseRosterCsv } = require("./rosterCsv");
+const rosterReview = require("./rosterReview");
 
 function getClerkPrimaryEmail(clerkUser) {
   const primaryEmailObj = clerkUser?.emailAddresses?.find(
@@ -76,52 +76,20 @@ exports.getClassroomSummary = async function getClassroomSummary(
   }
 };
 
-exports.importRoster = async function importRoster(req, res, next) {
-  try {
-    const { classroomId } = req.params;
-    const { csv, rows } = req.body || {};
-
-    const classroom = await Classroom.validateAdminAccess(
-      classroomId,
-      req.clerkUser.id,
-      req.organization._id,
-    );
-
-    const parsedRows = Array.isArray(rows) ? rows : parseRosterCsv(csv);
-    const normalizedRows = parsedRows.map((row) => ({
-      email: String(row.email || "")
-        .trim()
-        .toLowerCase(),
-      studentId: String(row.studentId || row.student_id || "").trim(),
-      firstName: String(row.firstName || row.first_name || "").trim(),
-      lastName: String(row.lastName || row.last_name || "").trim(),
-      section: String(row.section || row.group || "").trim(),
-    }));
-
-    const validRows = normalizedRows.filter((row) => row.email.includes("@"));
-    const invalidRows = normalizedRows.filter(
-      (row) => !row.email.includes("@"),
-    );
-
-    const upserted = await RosterSeat.importRows({
-      classroom,
-      rows: validRows,
-      updatedBy: req.clerkUser.id,
-    });
-
-    return res.status(200).json({
-      success: true,
-      data: {
-        imported: upserted.length,
-        invalid: invalidRows.length,
-        rows: upserted,
-        invalidRows,
-      },
-    });
-  } catch (error) {
-    return next(error);
-  }
-};
+function rosterHandler(preview){
+  return async (req,res,next)=>{
+    try{
+      const classroom=await Classroom.validateAdminAccess(req.params.classroomId,req.clerkUser.id,req.organization._id);
+      const data=await rosterReview.run(classroom,req.clerkUser.id,req.body||{},preview);
+      return res.set("Cache-Control","private, no-store").json({success:true,data});
+    }catch(error){
+      if(error.statusCode)return res.status(error.statusCode).json({error:error.message});
+      return next(error);
+    }
+  };
+}
+exports.previewRoster=rosterHandler(true);
+exports.importRoster=rosterHandler(false);
 
 exports.clearRoster = async function clearRoster(req, res, next) {
   try {
@@ -185,9 +153,9 @@ exports.getRosterSeats = async function getRosterSeats(req, res, next) {
     const seats = await RosterSeat.find({
       classroomId,
       organization: req.organization._id,
-    }).sort({ status: 1, email: 1 });
-
-    return res.json({ success: true, data: seats });
+    }).sort({ status: 1, email: 1 }).lean();
+    const data=await rosterReview.progress({classroomId,organization:req.organization._id},seats);
+    return res.json({ success: true, data });
   } catch (error) {
     return next(error);
   }

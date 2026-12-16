@@ -22,8 +22,6 @@ import {
   getChallengePresentationStatus,
 } from "@/utils/challengeStatus";
 import MetricCard from "@/components/dashboard/MetricCard";
-import profileTypeService from "../../../services/profileType";
-import type { ProfileType as StoreTypeModel } from "../../../types/profileType";
 import LoadingOverlay from "../../../components/LoadingOverlay";
 import ChallengeForm, {
   type ScenarioFormValues,
@@ -33,7 +31,7 @@ import ScenarioResetSubmissionsAction from "@/components/ChallengeResetDecisions
 import ScenarioCancelBatchAndReRun from "@/components/ChallengeCancelBatchAndReRun";
 import ChallengeStopCalculationAndReopen from "@/components/ChallengeStopCalculationAndReopen";
 import ScenarioRemoveOutcomeAction from "@/components/ChallengeRemoveOutcomeAction";
-import ScenarioStoreTypeSummary from "@/components/ChallengeProfileTypeSummary";
+import ClassroomSummary from "@/components/ClassroomSummary";
 import TeacherDebriefCard from "@/components/TeacherDebriefCard";
 import DownloadChallengeResultsButton from "@/components/DownloadChallengeResultsButton";
 
@@ -57,9 +55,6 @@ const Challenge: React.FC = () => {
   const [isGeneratingDebrief, setIsGeneratingDebrief] = useState(false);
   const [scenarioVariableDefinitions, setScenarioVariableDefinitions] =
     useState<VariableDefinitionWithValue[]>([]);
-  const [storeTypeLabelMap, setStoreTypeLabelMap] = useState<
-    Record<string, string>
-  >({});
 
   const form = useForm<
     ScenarioFormValues & {
@@ -197,30 +192,6 @@ const Challenge: React.FC = () => {
     [form, id, activeClassroom],
   );
 
-  const fetchStoreTypes = useCallback(async () => {
-    const classroomId = activeClassroom?._id;
-    if (!classroomId) return;
-    try {
-      const response = await profileTypeService.getAll("admin", {
-        classroomId,
-      });
-      const raw = response?.data ?? response;
-      const fetchedStoreTypes: StoreTypeModel[] = Array.isArray(raw)
-        ? (raw as StoreTypeModel[])
-        : [];
-
-      // Create lookup map from profile type ID to label
-      const labelMap: Record<string, string> = {};
-      for (const profileType of fetchedStoreTypes) {
-        if (profileType._id) {
-          labelMap[profileType._id] = profileType.label;
-        }
-      }
-      setStoreTypeLabelMap(labelMap);
-    } catch (err) {
-      console.error("Failed to fetch profile types:", err);
-    }
-  }, [activeClassroom?._id]);
 
   useEffect(() => {
     if (id) {
@@ -228,11 +199,6 @@ const Challenge: React.FC = () => {
     }
   }, [id, fetchScenario]);
 
-  useEffect(() => {
-    if (activeClassroom?._id) {
-      void fetchStoreTypes();
-    }
-  }, [fetchStoreTypes, activeClassroom?._id]);
 
   useEffect(() => {
     const handleFocus = () => {
@@ -744,38 +710,10 @@ const Challenge: React.FC = () => {
                     onGenerate={() => void handleGenerateDebrief()}
                   />
 
-                  {/* Profile Type Stats */}
-                  {challenge.stats?.storeTypeStats &&
-                    Object.keys(challenge.stats.storeTypeStats).length > 0 && (
-                      <div className="">
-                        <div className="flex justify-between gap-2 mb-4 ml-2">
-                          <div className="flex items-center gap-2">
-                            <i className="pi pi-chart-bar text-2xl text-brand-blue" />
-                            <h2 className="heading-md">
-                              Profile Type Statistics
-                            </h2>
-                          </div>
-                        </div>
-
-                        <div className="space-y-4">
-                          {Object.entries(challenge.stats.storeTypeStats).map(
-                            ([profileType, stats]) => (
-                              <ScenarioStoreTypeSummary
-                                key={profileType}
-                                profileType={profileType}
-                                stats={stats}
-                                storeTypeLabelMap={storeTypeLabelMap}
-                                metricDefinitions={
-                                  challenge.stats?.metricDefinitions ??
-                                  activeClassroom?.metricDefinitions ??
-                                  []
-                                }
-                              />
-                            ),
-                          )}
-                        </div>
-                      </div>
-                    )}
+                  {challenge.stats?.classroomStats && (
+                    <ClassroomSummary stats={challenge.stats.classroomStats}
+                      metricDefinitions={challenge.stats.metricDefinitions ?? activeClassroom?.metricDefinitions ?? []} />
+                  )}
 
 
                 </div>

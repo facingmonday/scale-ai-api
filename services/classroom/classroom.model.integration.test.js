@@ -62,7 +62,11 @@ test("classroom template and metric definitions lifecycle integration", async (t
     createdBy: clerkUserId,
     updatedBy: clerkUserId,
     payload: {
+      startingCapital: 7500,
+      cashRule: "supply_chain",
+      operatingDefaults: {},
       metricDefinitions: [
+        ...["cashBefore","cashAfter","netCashChange","netProfit"].map(key=>({key,label:key,dataType:"number",format:"currency",isActive:true})),
         { key: "templated_metric_a", label: "Templated Metric A", dataType: "number", isActive: true },
         { key: "templated_metric_b", label: "Templated Metric B", dataType: "number", isActive: true },
       ],
@@ -78,6 +82,7 @@ test("classroom template and metric definitions lifecycle integration", async (t
   );
 
   assert.equal(restoreResult.metricDefinitionsDeleted, 2);
+  assert.equal((await Classroom.findById(classroom._id)).startingCapital,7500);
 
   const oldMetrics = await MetricDefinition.find({
     classroomId: classroom._id,
@@ -93,7 +98,7 @@ test("classroom template and metric definitions lifecycle integration", async (t
 
   const deleteStats = await Classroom.deleteClassroom(classroom._id, organizationId);
   assert.equal(deleteStats.classroomDeleted, true);
-  assert.equal(deleteStats.metricDefinitionsDeleted, 2);
+  assert.equal(deleteStats.metricDefinitionsDeleted, 6);
 
   const countAfterDelete = await MetricDefinition.countDocuments({ classroomId: classroom._id });
   assert.equal(countAfterDelete, 0);

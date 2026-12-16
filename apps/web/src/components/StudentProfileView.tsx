@@ -2,7 +2,7 @@ import React, { useEffect, useState, type ReactNode } from "react";
 import { isAxiosError } from "axios";
 import profileService from "../services/profile";
 import type { Profile } from "../types/profile";
-import { formatProfileType, unwrap } from "./dashboard/utils";
+import { unwrap } from "./dashboard/utils";
 import LoadingOverlay from "./LoadingOverlay";
 
 interface StudentProfileViewProps {
@@ -91,7 +91,6 @@ const StudentProfileView: React.FC<StudentProfileViewProps> = ({
         <div className="min-w-0">
           <div className="text-sm text-text-muted">
             {classroomName}
-            {profile.profileType ? " • " + formatProfileType(profile.profileType) : ""}
           </div>
           <h2 className="text-xl md:text-3xl font-semibold truncate mt-2">
             {profile.shopName?.trim() || "Student's profile"}
@@ -103,15 +102,7 @@ const StudentProfileView: React.FC<StudentProfileViewProps> = ({
             </div>
           )}
 
-          <dl className="mt-4 grid gap-4 border-t border-ui-border pt-4 sm:grid-cols-2">
-            <div>
-              <dt className="text-xs font-semibold uppercase tracking-wider text-text-muted">
-                Location
-              </dt>
-              <dd className="mt-1 break-words text-text-primary">
-                {profile.storeLocation?.trim() || "Not provided"}
-              </dd>
-            </div>
+          <dl className="student-profile-fields mt-4 border-t border-ui-border pt-4">
             <div>
               <dt className="text-xs font-semibold uppercase tracking-wider text-text-muted">
                 Description

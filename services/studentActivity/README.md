@@ -55,12 +55,26 @@ contribute. Initial balances provide fallback values, never repeated cumulative 
 1. Verify transaction support in the target MongoDB environment.
 2. Run `node scripts/ensure-student-activity-indexes.js` to review the additive operation,
    then run it with `--apply` in the deployment environment. No activity is synthesized.
-3. Deploy the backend and workers before the frontend. Keep workers on the matching
+3. Review `node scripts/ensure-worker-recovery-indexes.js`, then run it with
+   `--database <target-db> --apply` using the target environment's credentials.
+   For production, the database is `scale_prod`; local production credentials can
+   otherwise default to the legacy `scale` database. This adds only the partial
+   dispatch-reservation index. The existing `status` index covers the other branch
+   of both recovery queries. Use `--database <target-db> --check` for read-only
+   verification that the index exists and neither query uses a collection scan.
+4. Deploy the backend and workers before the frontend. Keep workers on the matching
    version so policy snapshots and skip recovery are available together.
-4. Deploy the frontend. Existing history remains readable and explicitly incomplete.
-5. Monitor `Student challenge activity failed`, `Skip activity recovery failed`,
+5. Deploy the frontend. Existing history remains readable and explicitly incomplete.
+6. Monitor `Student challenge activity failed`, `Skip activity recovery failed`,
    reporting endpoint latency, and submission failures. View-write failures do not
    block student work; audit-write failures roll back submission changes safely.
+
+Simulation dispatch and skip reconciliation share a serial recovery cycle. A healthy
+cycle waits 15 seconds after completion; failed cycles back off from 30 seconds up
+to five minutes and reset after success. Discovery queries have a five-second MongoDB
+execution limit. Per-item failures remain logged and cause backoff after the other
+items are attempted; expected dispatch-lock contention does not count as a failure.
+`Simulation recovery failed` includes `retryInMs` for diagnosing the current delay.
 
 The current page's Remove/Delete confirmations are retained. Permanent classroom,
 challenge, and account deletion clean up the new tracking collections; enrollment

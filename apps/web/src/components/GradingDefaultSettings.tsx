@@ -56,7 +56,9 @@ export default function GradingDefaultSettings({
       </summary>
       <p className="mt-3 text-sm text-text-muted">
         New challenges use 5 points unless you choose another default. Existing
-        challenge maxima stay fixed.
+        challenge maxima stay fixed. Students receive full points for submitting.
+        Missing and automated work earns zero after the deadline. Excused work
+        and excluded challenges stay out of totals.
       </p>
       <div className="mt-3 flex flex-wrap items-end gap-3">
         <div>

@@ -7,10 +7,41 @@ const labels = {
   NOT_APPLICABLE: "Not applicable",
 };
 
-function hasStudentSubmission(decision) {
-  return (
-    !!decision?.studentSubmittedAt &&
+// October clients persisted neither tracking field. New writes explicitly
+// store null for automatic work. Preserve that distinction even on hydration.
+function evidence(decision) {
+  if (!decision) return "NONE";
+  if (
+    decision.studentSubmittedAt &&
     Number.isFinite(+new Date(decision.studentSubmittedAt))
+  )
+    return "VERIFIED";
+  const method =
+    decision.submissionEvidence === "LEGACY_UNKNOWN"
+      ? null
+      : decision.generation?.method;
+  if (method && method !== "MANUAL") return "AUTOMATED";
+  if (
+    decision._id &&
+    decision.studentSubmittedAt === undefined &&
+    decision.studentLastSubmittedAt === undefined
+  )
+    return method === "MANUAL" ? "LEGACY_MANUAL" : "LEGACY_UNKNOWN";
+  return "UNKNOWN";
+}
+const submittedQuery = {
+  $or: [
+    { studentSubmittedAt: { $type: "date" } },
+    {
+      studentSubmittedAt: { $exists: false },
+      studentLastSubmittedAt: { $exists: false },
+      "generation.method": { $in: ["MANUAL", null] },
+    },
+  ],
+};
+function hasStudentSubmission(decision) {
+  return ["VERIFIED", "LEGACY_MANUAL", "LEGACY_UNKNOWN"].includes(
+    evidence(decision),
   );
 }
 
@@ -42,6 +73,7 @@ function completion(challenge, decision, student, now = new Date()) {
   else completionStatus = "PENDING";
   return {
     completionStatus,
+    submissionEvidence: evidence(decision),
     completedByStudent,
     studentSubmittedAt: decision?.studentSubmittedAt || null,
     studentLastSubmittedAt: decision?.studentLastSubmittedAt || null,
@@ -90,7 +122,9 @@ async function roster(challenge, decisions, populate = false) {
     decisions ??
       require("./decision.model")
         .find({ ...scope, challengeId: challenge._id })
-        .select("userId studentSubmittedAt studentLastSubmittedAt")
+        .select(
+          "userId studentSubmittedAt studentLastSubmittedAt generation.method",
+        )
         .lean(),
   ]);
   const key = (row) => String(row.userId?._id || row.userId);
@@ -122,6 +156,8 @@ module.exports = {
   completion,
   submissionStatus,
   hasStudentSubmission,
+  evidence,
+  submittedQuery,
   csvCompletion,
   roster,
   participation,
@@ -206,7 +242,29 @@ module.exports.searchStages = async function searchStages(scope, filters) {
                 then: "UPCOMING",
               },
               {
-                case: { $eq: [{ $type: "$studentSubmittedAt" }, "date"] },
+                case: {
+                  $or: [
+                    { $eq: [{ $type: "$studentSubmittedAt" }, "date"] },
+                    {
+                      $and: [
+                        { $ne: ["$_id", null] },
+                        { $eq: [{ $type: "$studentSubmittedAt" }, "missing"] },
+                        {
+                          $eq: [
+                            { $type: "$studentLastSubmittedAt" },
+                            "missing",
+                          ],
+                        },
+                        {
+                          $in: [
+                            { $ifNull: ["$generation.method", null] },
+                            ["MANUAL", null],
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
                 then: "COMPLETED",
               },
               {

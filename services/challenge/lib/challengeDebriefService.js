@@ -1,8 +1,6 @@
 const openai = require("../../../lib/openai");
 const Challenge = require("../challenge.model");
 const LedgerEntry = require("../../ledger/ledger.model");
-const Profile = require("../../profile/profile.model");
-const ProfileType = require("../../profileType/profileType.model");
 const MetricDefinition = require("../../metricDefinition/metricDefinition.model");
 const VariableDefinition = require("../../variableDefinition/variableDefinition.model");
 
@@ -112,7 +110,6 @@ function buildAnonymousAggregateFromRows({
   rows,
   metricDefinitions,
   variableDefinitions,
-  profileTypes = [],
 }) {
   const numericMetricDefinitions = metricDefinitions.filter(
     (definition) => definition.dataType === "number",
@@ -120,33 +117,6 @@ function buildAnonymousAggregateFromRows({
   const performanceDefinition =
     MetricDefinition.selectLeaderboardDefinition(numericMetricDefinitions);
 
-  const profileTypeMap = new Map();
-  for (const profileType of profileTypes) {
-    const key = profileType.key || profileType.label;
-    if (!key) continue;
-    profileTypeMap.set(key, {
-      key,
-      label: profileType.label || profileType.key,
-      rows: [],
-    });
-  }
-  for (const row of rows) {
-    const label = row.profileType || "Unspecified profile type";
-    const key = row.profileTypeKey || label;
-    if (!profileTypeMap.has(key)) {
-      profileTypeMap.set(key, { key, label, rows: [] });
-    }
-    profileTypeMap.get(key).rows.push(row);
-  }
-
-  const profileTypeGroups = Array.from(profileTypeMap.values())
-    .map(({ key, label, rows: groupRows }) => ({
-      profileTypeKey: key,
-      profileType: label,
-      count: groupRows.length,
-      metrics: numericSummary(groupRows, numericMetricDefinitions),
-    }))
-    .sort((left, right) => left.profileType.localeCompare(right.profileType));
 
   const decisionVariableGroups = [];
   for (const definition of variableDefinitions) {
@@ -194,13 +164,12 @@ function buildAnonymousAggregateFromRows({
         }
       : null,
     overallMetrics: numericSummary(rows, numericMetricDefinitions),
-    profileTypeGroups,
     decisionVariableGroups,
   };
 }
 
 async function buildAnonymousAggregate({ challenge, organizationId }) {
-  const [ledgers, metricDefinitions, variableDefinitions, profileTypes] = await Promise.all([
+  const [ledgers, metricDefinitions, variableDefinitions] = await Promise.all([
     LedgerEntry.find({
       challengeId: challenge._id,
       organization: organizationId,
@@ -227,49 +196,11 @@ async function buildAnonymousAggregate({ challenge, organizationId }) {
       .select("key label dataType inputType appliesTo")
       .sort({ appliesTo: 1, label: 1 })
       .lean(),
-    ProfileType.find({
-      classroomId: challenge.classroomId,
-      organization: organizationId,
-      isActive: true,
-    })
-      .select("key label")
-      .sort({ label: 1 })
-      .lean(),
   ]);
 
-  const profileIds = ledgers.map((ledger) => ledger.profileId).filter(Boolean);
-  const profiles = profileIds.length
-    ? await Profile.find({
-        _id: { $in: profileIds },
-        classroomId: challenge.classroomId,
-        organization: organizationId,
-      })
-        .select("_id profileType")
-        .populate("profileType", "key label")
-        .lean()
-    : [];
-  const profileTypeByProfileId = new Map(
-    profiles.map((profile) => [
-      String(profile._id),
-      {
-        key: profile.profileType?.key || "unspecified",
-        label:
-          profile.profileType?.label ||
-          profile.profileType?.key ||
-          "Unspecified profile type",
-      },
-    ]),
-  );
-
   const rows = ledgers.map((ledger) => {
-    const profileType = profileTypeByProfileId.get(String(ledger.profileId)) || {
-      key: "unspecified",
-      label: "Unspecified profile type",
-    };
     return {
       metrics: toPlainObject(ledger.metrics),
-      profileTypeKey: profileType.key,
-      profileType: profileType.label,
       decisionVariables: toPlainObject(
         ledger.calculationContext?.decisionVariables,
       ),
@@ -280,7 +211,6 @@ async function buildAnonymousAggregate({ challenge, organizationId }) {
     rows,
     metricDefinitions,
     variableDefinitions,
-    profileTypes,
   });
 }
 
@@ -291,7 +221,7 @@ function buildOpenAIRequest(aggregate) {
       {
         role: "system",
         content:
-          "You are a teaching assistant analyzing anonymized aggregate simulation results. Return a structured teacher-facing debrief. Cover overall outcomes, patterns associated with stronger and weaker results, expected variation, suspicious anomalies only when supported by the aggregate, common mistakes, discussion questions, interventions, and exactly one summary for every supplied profile type. Use the named performance metric when available. Do not imply causation from correlation, invent thresholds, or speculate about individual students or stores. Call out uncertainty and small samples. Never include identities or reconstruct individual results.",
+          "You are a teaching assistant analyzing anonymized aggregate simulation results. Return a structured teacher-facing debrief. Cover overall outcomes, patterns associated with stronger and weaker results, expected variation, suspicious anomalies only when supported by the aggregate, common mistakes, discussion questions, and interventions. Use the named performance metric when available. Do not imply causation from correlation, invent thresholds, or speculate about individual students or stores. Call out uncertainty and small samples. Never include identities or reconstruct individual results.",
       },
       {
         role: "user",
@@ -309,7 +239,6 @@ function buildOpenAIRequest(aggregate) {
           required: [
             "summary",
             ...DEBRIEF_ARRAY_FIELDS,
-            "profileTypeSummaries",
           ],
           properties: {
             summary: { type: "string" },
@@ -320,31 +249,6 @@ function buildOpenAIRequest(aggregate) {
             commonMistakes: { type: "array", items: { type: "string" } },
             discussionQuestions: { type: "array", items: { type: "string" } },
             suggestedInterventions: { type: "array", items: { type: "string" } },
-            profileTypeSummaries: {
-              type: "array",
-              items: {
-                type: "object",
-                additionalProperties: false,
-                required: [
-                  "key",
-                  "label",
-                  "participantCount",
-                  "summary",
-                  "strengths",
-                  "risks",
-                  "recommendedFocus",
-                ],
-                properties: {
-                  key: { type: "string" },
-                  label: { type: "string" },
-                  participantCount: { type: "number" },
-                  summary: { type: "string" },
-                  strengths: { type: "array", items: { type: "string" } },
-                  risks: { type: "array", items: { type: "string" } },
-                  recommendedFocus: { type: "array", items: { type: "string" } },
-                },
-              },
-            },
           },
         },
       },
@@ -360,16 +264,6 @@ function cleanStringArray(value, maxItems = 8) {
   return Array.isArray(value)
     ? value.map((item) => cleanString(item, 600)).filter(Boolean).slice(0, maxItems)
     : [];
-}
-
-function fallbackProfileTypeSummary(group, performanceMetric) {
-  const metric = performanceMetric
-    ? group.metrics?.[performanceMetric.key]
-    : null;
-  const metricText = metric
-    ? ` ${metric.label} averaged ${metric.average} (range ${metric.min}–${metric.max}).`
-    : "";
-  return `${group.count} result${group.count === 1 ? "" : "s"} were available.${metricText}`;
 }
 
 function normalizeDebrief(value, aggregate) {
@@ -390,28 +284,6 @@ function normalizeDebrief(value, aggregate) {
     normalized[field] = cleanStringArray(parsed[field]);
   }
 
-  const suppliedSummaries = Array.isArray(parsed.profileTypeSummaries)
-    ? parsed.profileTypeSummaries
-    : [];
-  normalized.profileTypeSummaries = aggregate.profileTypeGroups.map((group) => {
-    const supplied = suppliedSummaries.find((item) =>
-      String(item?.key || "").toLowerCase() ===
-        String(group.profileTypeKey || "").toLowerCase() ||
-      String(item?.label || "").toLowerCase() ===
-        String(group.profileType || "").toLowerCase(),
-    ) || {};
-    return {
-      key: String(group.profileTypeKey || ""),
-      label: String(group.profileType || "Unspecified profile type"),
-      participantCount: group.count,
-      summary:
-        cleanString(supplied.summary, 1200) ||
-        fallbackProfileTypeSummary(group, aggregate.performanceMetric),
-      strengths: cleanStringArray(supplied.strengths, 5),
-      risks: cleanStringArray(supplied.risks, 5),
-      recommendedFocus: cleanStringArray(supplied.recommendedFocus, 5),
-    };
-  });
   return normalized;
 }
 
@@ -419,15 +291,6 @@ function emptyDebrief(aggregate = null) {
   return {
     summary: NO_RESULTS_SUMMARY,
     ...Object.fromEntries(DEBRIEF_ARRAY_FIELDS.map((field) => [field, []])),
-    profileTypeSummaries: (aggregate?.profileTypeGroups || []).map((group) => ({
-      key: String(group.profileTypeKey || ""),
-      label: String(group.profileType || "Unspecified profile type"),
-      participantCount: group.count,
-      summary: fallbackProfileTypeSummary(group, aggregate.performanceMetric),
-      strengths: [],
-      risks: [],
-      recommendedFocus: [],
-    })),
   };
 }
 
@@ -540,7 +403,6 @@ async function generateChallengeDebrief({
           "teacherDebrief.commonMistakes": debrief.commonMistakes,
           "teacherDebrief.discussionQuestions": debrief.discussionQuestions,
           "teacherDebrief.suggestedInterventions": debrief.suggestedInterventions,
-          "teacherDebrief.profileTypeSummaries": debrief.profileTypeSummaries,
           "teacherDebrief.status": "completed",
           "teacherDebrief.generatedAt": generatedAt,
           "teacherDebrief.error": null,

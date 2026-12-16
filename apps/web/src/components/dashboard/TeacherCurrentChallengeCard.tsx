@@ -151,7 +151,7 @@ const TeacherCurrentScenarioCard: React.FC<TeacherCurrentScenarioCardProps> = ({
     const completed =
       typeof dashboard?.submissionsCompleted === "number"
         ? dashboard.submissionsCompleted
-        : scenarioSubmissions.filter((d) => d.studentSubmittedAt).length;
+        : scenarioSubmissions.filter((d) => d.completedByStudent ?? d.studentSubmittedAt).length;
     const safeCompleted = Math.min(Math.max(completed, 0), total);
     const pct = total > 0 ? Math.round((safeCompleted / total) * 100) : 0;
     return { total, completed: safeCompleted, pct };
