@@ -500,12 +500,7 @@ const ClassroomCreate: React.FC = () => {
                       }
                       className="size-5 md:size-6 shrink-0 rounded border-ui-border text-brand-teal focus:ring-brand-teal cursor-pointer"
                     />
-                    <div
-                      className="flex flex-col cursor-pointer"
-                      onClick={() =>
-                        setNewAllowAnonymousJoin(!newAllowAnonymousJoin)
-                      }
-                    >
+                    <div className="flex flex-col">
                       <label
                         htmlFor="newAllowAnonymousJoin"
                         className="text-sm font-semibold text-text-primary select-none cursor-pointer"
@@ -513,9 +508,7 @@ const ClassroomCreate: React.FC = () => {
                         Allow instant join with link
                       </label>
                       <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
-                        Students can enroll instantly using the class URL. If
-                        disabled, students must register and be approved by the
-                        classroom admin.
+                        Turn this off to require a matching roster entry in addition to the invitation link.
                       </p>
                     </div>
                   </div>
@@ -630,7 +623,7 @@ const ClassroomCreate: React.FC = () => {
                         <span className="text-sm text-text-secondary">
                           {newAllowAnonymousJoin
                             ? "Allowed (anyone with invite link)"
-                            : "Restricted (requires admin verification)"}
+                            : "Restricted (requires a matching roster entry)"}
                         </span>
                       </div>
                     )}
@@ -638,10 +631,9 @@ const ClassroomCreate: React.FC = () => {
                 </div>
 
                 <div className="bg-brand-blue/5 border border-brand-blue/15 rounded-xl p-4 text-xs text-text-muted leading-relaxed">
-                  <strong>Note:</strong> Starting balances, default capacity
-                  limits, and scenarios are auto-loaded if a template was
-                  chosen. You can customize them anytime in the Classroom
-                  Settings and Challenges dashboard.
+                  Your template supplies the starting conditions and metrics.
+                  After creation, use Semester Setup to review enrollment,
+                  confirm grading and schedule the first challenge.
                 </div>
               </div>
             )}

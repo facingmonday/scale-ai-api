@@ -50,6 +50,7 @@ async function semesterSetup(classroom) {
   const missing = seats.filter((s) => !s.studentId).length;
   const timezone = classroom.automationSettings?.timezone;
   const grade = gradebookAvailable();
+  const points = defaultPoints(classroom);
   const steps = [
     {
       name: "Course",
@@ -102,8 +103,8 @@ async function semesterSetup(classroom) {
       name: "Grading",
       done: !grade || !!classroom.gradingSettings,
       detail: grade
-        ? defaultPoints(classroom) +
-          " completion points per new challenge. Save the default to confirm."
+        ? `${points} completion point${points === 1 ? "" : "s"} per new challenge. ` +
+          (classroom.gradingSettings ? "Default saved." : "Save the default to confirm.")
         : "Gradebook disabled",
       tab: "details",
     },
@@ -122,7 +123,7 @@ async function semesterSetup(classroom) {
     name: "Launch",
     done: ready && !!classroom.inviteCopiedAt,
     detail: ready
-      ? "Copy the classroom invitation link."
+      ? classroom.inviteCopiedAt ? "Invitation link copied." : "Copy the classroom invitation link."
       : "Review outstanding steps before sharing the link.",
     tab: "classAccess",
   });

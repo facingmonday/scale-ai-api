@@ -285,7 +285,7 @@ export default function RosterUpload({
               className="btn-outline"
               onClick={() => downloadReview(result)}
             >
-              Download {issues.length} issues
+              Download {issues.length} {issues.length === 1 ? "issue" : "issues"}
             </button>
           )}
           <div className="overflow-auto max-h-64">

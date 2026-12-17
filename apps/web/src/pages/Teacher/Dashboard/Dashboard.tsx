@@ -410,13 +410,11 @@ const Dashboard: React.FC = () => {
 
   if (!activeClassroom) {
     const capacity = billing?.classroomCapacity;
-    const seatPools = billing?.seatPools || [];
-    const totalSeats = seatPools.reduce(
-      (sum, pool) => sum + (pool.totalSeats ?? 0),
-      0
-    );
-    const usedSeats = seatPools.reduce((sum, pool) => sum + (pool.usedSeats || 0), 0);
-    const remainingSeats = Math.max(totalSeats - usedSeats, 0);
+    const summary = billing?.orgSeatSummary;
+    const totalSeats = summary?.totalSeats ?? 0;
+    const usedSeats = summary?.usedSeats ?? 0;
+    const reservedSeats = summary?.reservedUnclaimed ?? 0;
+    const remainingSeats = summary?.floatingAvailable ?? summary?.remainingSeats ?? 0;
     const hasOrgSeats = totalSeats > 0;
 
     return (
@@ -635,12 +633,17 @@ const Dashboard: React.FC = () => {
                     </div>
                   </div>
 
+                  {reservedSeats > 0 && (
+                    <p className="text-xs text-text-muted">
+                      {reservedSeats} reserved for specific students, excluded from available seats.
+                    </p>
+                  )}
                   {totalSeats > 0 && (
                     <div className="w-full bg-ui-border rounded-full h-2 overflow-hidden">
                       <div
                         className="bg-brand-blue h-full rounded-full transition-all duration-500"
                         style={{
-                          width: `${Math.min((usedSeats / totalSeats) * 100, 100)}%`,
+                          width: `${Math.min(((usedSeats + reservedSeats) / totalSeats) * 100, 100)}%`,
                         }}
                       />
                     </div>
@@ -654,7 +657,7 @@ const Dashboard: React.FC = () => {
                     Workspace Management
                   </h4>
                   <p className="text-text-muted text-xs leading-relaxed">
-                    Need more classrooms or student seats? You can provision additional seat packs or upgrade your subscription from the <a href="/settings" className="text-brand-blue hover:underline font-semibold">Billing Settings</a> page.
+                    For a higher classroom limit, contact support. Manage student seats on the <a href="/settings" className="text-brand-blue hover:underline font-semibold">Billing Settings</a> page.
                   </p>
                 </div>
               </div>

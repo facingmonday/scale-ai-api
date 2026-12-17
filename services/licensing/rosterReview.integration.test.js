@@ -116,4 +116,8 @@ test("preview, reimport and launch checks respect existing enrollments and claim
   assert.equal(result.steps.length, 7);
   assert.equal(result.steps[3].done, true);
   assert.equal(result.ready, false);
+  classroom.gradingSettings = { defaultChallengePoints: 1 };
+  const saved = await semesterSetup(classroom);
+  assert.equal(saved.steps[4].done, true);
+  assert.equal(saved.steps[4].detail, "1 completion point per new challenge. Default saved.");
 });
