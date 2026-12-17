@@ -35,3 +35,16 @@ test("student seat plan is per enrollment", () => {
   assert.equal(plan.purchaserScope, "user");
   assert.equal(plan.features.perEnrollment, true);
 });
+
+test("organization classroom capacity follows the environment and rejects invalid limits", () => {
+  const old = process.env.FREE_TEACHER_CLASSROOM_LIMIT;
+  try {
+    for (const [value, expected] of [["4",4],["0",0],["-1",3],["invalid",3],["",3]]) {
+      process.env.FREE_TEACHER_CLASSROOM_LIMIT = value;
+      assert.equal(getDefaultFreeTeacherLimits().classroomLimit, expected);
+    }
+  } finally {
+    if (old === undefined) delete process.env.FREE_TEACHER_CLASSROOM_LIMIT;
+    else process.env.FREE_TEACHER_CLASSROOM_LIMIT = old;
+  }
+});

@@ -266,7 +266,7 @@ seatPoolSchema.statics.getBillingSummary = async function ({
     };
   }
 
-  const [seatPools, claims, classrooms, orgSeatSummary] = await Promise.all([
+  const [seatPools, claims, classrooms, orgSeatSummary, classroomCapacity] = await Promise.all([
     this.find({
       organization: organization._id,
       planKey: PLAN_KEYS.ORG_SEATS,
@@ -283,6 +283,7 @@ seatPoolSchema.statics.getBillingSummary = async function ({
       .select("_id name joinPolicy")
       .lean(),
     this.getOrgSeatPoolSummary(organization._id),
+    Classroom.canCreateClassroom({ organization }),
   ]);
 
   const activeEnrollments = await Enrollment.find({
@@ -337,6 +338,7 @@ seatPoolSchema.statics.getBillingSummary = async function ({
           : Math.max((pool.totalSeats || 0) - (pool.usedSeats || 0), 0),
     })),
     classroomUsage,
+    classroomCapacity,
     userClaims,
     orgSeatSummary,
     stripePaidSeats,

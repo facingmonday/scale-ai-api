@@ -10,7 +10,7 @@ import enrollmentService from "../../../services/enrollment";
 import LoadingOverlay from "../../../components/LoadingOverlay";
 
 const Classrooms = () => {
-  const { setNewActiveClassroom, activeClassroom, isLoading, organization } =
+  const { billing, setNewActiveClassroom, activeClassroom, isLoading, organization } =
     useAuth();
   const navigate = useNavigate();
   const globalContext = useGlobalContext();
@@ -220,6 +220,7 @@ const Classrooms = () => {
             <h1 className="heading-xl">My Classes ({classrooms.length})</h1>
             <div className="flex gap-3">
               <button
+                disabled={billing?.classroomCapacity?.allowed === false}
                 onClick={() => navigate("/classrooms/new")}
                 className="btn-blue text-white"
               >
@@ -228,6 +229,7 @@ const Classrooms = () => {
             </div>
           </div>
 
+          {billing?.classroomCapacity?.allowed === false && <p role="status">Your organization has reached its active classroom limit. Contact support to add another classroom.</p>}
           {/* Empty State */}
           {classrooms.length === 0 ? (
             <div className="card text-center py-12">
@@ -236,6 +238,7 @@ const Classrooms = () => {
                 Get started by creating your first classroom
               </p>
               <button
+                disabled={billing?.classroomCapacity?.allowed === false}
                 onClick={() => navigate("/classrooms/new")}
                 className="btn-teal"
               >

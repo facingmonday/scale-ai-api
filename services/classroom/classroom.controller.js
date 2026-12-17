@@ -49,8 +49,8 @@ exports.createClass = async function (req, res) {
       templateToApply = await ClassroomTemplate.findOne(templateQuery);
     }
     if (!templateToApply) return res.status(400).json({error:"Classroom template unavailable"});
-    templateToApply.validateEconomics();
-    const {startingCapital, operatingDefaults, cashRule, prompts} = templateToApply.payload;
+    const { startingCapital, operatingDefaults, cashRule, prompts } =
+      templateToApply.validateEconomics();
     // Create classroom
     const newClassroom = new Classroom({
       startingCapital, operatingDefaults, cashRule,

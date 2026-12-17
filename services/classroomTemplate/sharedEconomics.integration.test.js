@@ -228,3 +228,42 @@ test("fresh seed, common opening ledger, two rounds, retries and late enrollment
     12345.67,
   );
 });
+
+test("instructor can create and configure a semester from a pre-economics organization template", async (t) => {
+  await setupTestDb({ replicaSet: true });
+  t.after(teardownTestDb);
+  const id = () => new mongoose.Types.ObjectId();
+  const organization = id();
+  const template = await Template.create({
+    key: Template.GLOBAL_DEFAULT_KEY,
+    label: "Supply Chain 101",
+    organization,
+    createdBy:"teacher",
+    updatedBy:"teacher",
+    payload: {
+      variableDefinitionsByAppliesTo: {decision:Template.getDefaultSubmissionVariableDefinitions()},
+      metricDefinitions:Template.getPizzaShopMetricDefinitions(),
+      prompts:Template.getPizzaShopPrompts(),
+    },
+  });
+  const res = {
+    status(code){this.code=code;return this;},
+    json(body){this.body=body;},
+  };
+  await require("../classroom/classroom.controller").createClass({
+    body:{name:"QA",allowAnonymousJoin:false},
+    organization:{_id:organization},
+    user:{_id:id()},
+    clerkUser:{id:"teacher"},
+  },res);
+  assert.equal(res.code,201,res.body.error);
+  const saved=await Classroom.findById(res.body.data._id);
+  assert.equal(saved.cashRule,"supply_chain");
+  assert.equal(saved.startingCapital,50000);
+  assert.equal(saved.operatingDefaults["avg-selling-price-per-unit"],16);
+  assert.equal(saved.allowAnonymousJoin,false);
+  assert.ok(await require("../metricDefinition/metricDefinition.model").exists({classroomId:saved._id,organization,key:"netCashChange"}));
+  const report=await require("../classroom/semesterSetup").semesterSetup(saved);
+  assert.equal(report.steps[1].done,true);
+  assert.equal((await Template.findById(template._id)).payload.cashRule,undefined);
+});

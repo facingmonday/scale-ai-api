@@ -1448,7 +1448,7 @@ classroomSchema.statics.requireCanCreateClassroom = async function ({
   const decision = await this.canCreateClassroom({ organization });
   if (!decision.allowed) {
     throw makeLicensingError(
-      "Your free classroom limit has been reached. Buy seats or contact support to add more classrooms.",
+      "Your organization has reached its active classroom limit. Contact support to add another classroom.",
       402,
       "CLASSROOM_LIMIT_REACHED",
       decision,

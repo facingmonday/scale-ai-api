@@ -409,6 +409,7 @@ const Dashboard: React.FC = () => {
   };
 
   if (!activeClassroom) {
+    const capacity = billing?.classroomCapacity;
     const seatPools = billing?.seatPools || [];
     const totalSeats = seatPools.reduce(
       (sum, pool) => sum + (pool.totalSeats ?? 0),
@@ -433,6 +434,7 @@ const Dashboard: React.FC = () => {
               </div>
               <div className="mt-4 md:mt-0 flex gap-3">
                 <button
+                  disabled={capacity?.allowed === false}
                   onClick={() => navigate("/classrooms/new")}
                   className="btn-blue text-white flex items-center gap-2"
                 >
@@ -441,6 +443,7 @@ const Dashboard: React.FC = () => {
               </div>
             </div>
 
+            {capacity?.allowed === false && <p role="status" className="mb-4 text-sm">Your organization has {capacity.activeClassrooms} active classrooms and a limit of {capacity.limit}. Contact support to add another classroom. Student seats are counted separately.</p>}
             {/* Error banner */}
             {multiClassError && (
               <div className="alert alert-error mb-6">
@@ -476,7 +479,8 @@ const Dashboard: React.FC = () => {
                       Get started by creating your first classroom. You can use templates to prefill scenarios and variable configurations.
                     </p>
                     <button
-                      onClick={() => navigate("/classrooms/new")}
+                      disabled={capacity?.allowed === false}
+                  onClick={() => navigate("/classrooms/new")}
                       className="btn-teal"
                     >
                       Create Classroom
@@ -593,9 +597,9 @@ const Dashboard: React.FC = () => {
                 {/* Classroom limit */}
                 <div className="space-y-1 pt-2">
                   <div className="flex justify-between text-sm">
-                    <span className="text-text-muted">Classroom Limit Usage</span>
+                    <span className="text-text-muted">Active classrooms in organization</span>
                     <span className="font-bold text-text-primary">
-                      {myClassrooms.length} / {billing?.freeTeacherLimits?.classroomLimit ?? 3} Classes
+                      {capacity ? `${capacity.activeClassrooms} / ${capacity.limit}` : "—"}
                     </span>
                   </div>
                   <div className="w-full bg-ui-border rounded-full h-2 overflow-hidden mt-1">
@@ -603,7 +607,7 @@ const Dashboard: React.FC = () => {
                       className="bg-brand-teal h-full rounded-full transition-all duration-500"
                       style={{
                         width: `${Math.min(
-                          (myClassrooms.length / (billing?.freeTeacherLimits?.classroomLimit ?? 3)) * 100,
+                          capacity ? (capacity.activeClassrooms / Math.max(capacity.limit, 1)) * 100 : 0,
                           100
                         )}%`,
                       }}

@@ -66,3 +66,22 @@ test("all course templates have complete cash rules without replacing primary ra
     }
   }
 });
+
+test("legacy built-ins resolve economics without rewriting customizations or the source", () => {
+  const payload = {
+    metricDefinitions: Model.getPizzaShopMetricDefinitions(),
+    operatingDefaults: { "avg-selling-price-per-unit": 17 },
+    startingCapital: 0,
+  };
+  const template = new Model({key: Model.GLOBAL_DEFAULT_KEY, payload});
+  const before = structuredClone(payload);
+  const result = template.validateEconomics();
+  assert.equal(result.cashRule, "supply_chain");
+  assert.equal(result.startingCapital, 0);
+  assert.equal(result.operatingDefaults["avg-selling-price-per-unit"], 17);
+  assert.equal(result.operatingDefaults["starting-units-refrigerated"], 24);
+  assert.equal(result.metricDefinitions.filter(m=>m.key==="netCashChange").length,1);
+  assert.deepEqual(template.payload,before);
+  assert.deepEqual(template.validateEconomics(),result);
+  assert.throws(()=>new Model({key:"custom",payload:{}}).validateEconomics());
+});

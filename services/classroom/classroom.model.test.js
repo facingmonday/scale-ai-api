@@ -1201,10 +1201,14 @@ test("Classroom Model Integration Tests", async (t) => {
     assert.equal(decision.allowed, false);
     assert.equal(decision.reason, "free_classroom_limit_reached");
 
+    const SeatPool = require("../licensing/seatPool.model");
+    const capacity=async()=> (await SeatPool.getBillingSummary({organization:mockOrg})).classroomCapacity;
+    assert.deepEqual(await capacity(),decision);
+
     // requireCanCreateClassroom should throw
     await assert.rejects(
       Classroom.requireCanCreateClassroom({ organization: mockOrg }),
-      /Your free classroom limit has been reached/
+      /active classroom limit/
     );
 
     // If one is deactivated, it should allow creation
@@ -1212,6 +1216,7 @@ test("Classroom Model Integration Tests", async (t) => {
 
     const decision2 = await Classroom.canCreateClassroom({ organization: mockOrg });
     assert.equal(decision2.allowed, true);
+    assert.deepEqual(await capacity(),decision2);
 
     const decision3 = await Classroom.requireCanCreateClassroom({ organization: mockOrg });
     assert.equal(decision3.allowed, true);

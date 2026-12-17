@@ -58,6 +58,7 @@ export interface OrgSeatReservation {
 }
 
 export interface BillingSummary {
+  classroomCapacity?: { allowed: boolean; activeClassrooms: number; limit: number };
   seatPools: SeatPool[];
   classroomUsage: Array<{
     classroomId: string;

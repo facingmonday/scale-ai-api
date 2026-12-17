@@ -33,7 +33,7 @@ const STEPS = [
 ];
 
 const ClassroomCreate: React.FC = () => {
-  const { setNewActiveClassroom } = useAuth();
+  const { billing, setNewActiveClassroom } = useAuth();
   const navigate = useNavigate();
   const globalContext = useGlobalContext();
 
@@ -148,6 +148,15 @@ const ClassroomCreate: React.FC = () => {
       globalContext?.setIsLoading(false);
     }
   };
+
+  const capacity = billing?.classroomCapacity;
+  if (capacity?.allowed === false) {
+    return <BasicLayout><main className="container py-10">
+      <h1 className="heading-xl">Classroom limit reached</h1>
+      <p className="my-4">Your organization has {capacity.activeClassrooms} active classrooms and a limit of {capacity.limit}. Contact support to add another classroom. Student seats are counted separately.</p>
+      <button className="btn-outline" onClick={()=>navigate("/")}>Back to Classrooms</button>
+    </main></BasicLayout>;
+  }
 
   return (
     <BasicLayout>
@@ -307,7 +316,7 @@ const ClassroomCreate: React.FC = () => {
                     </div>
 
                     {/* Template Cards */}
-                    {classroomTemplates.map((t) => {
+                    {classroomTemplates.filter((t) => t.key !== "default_supply_chain_101").map((t) => {
                       const isSelected = selectedTemplateId === t._id;
                       return (
                         <div

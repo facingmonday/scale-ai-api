@@ -1,6 +1,6 @@
 const mongoose = require("mongoose");
 
-const { configureEconomics, cashKeys } = require("./economics");
+const { configureEconomics, cashKeys, rules } = require("./economics");
 const VariableDefinition = require("../variableDefinition/variableDefinition.model");
 const MetricDefinition = require("../metricDefinition/metricDefinition.model");
 const defaultTemplatesData = require("./defaultTemplatesData");
@@ -1762,11 +1762,37 @@ function normalizeVariableDefinitionsByAppliesTo(payload) {
 }
 
 classroomTemplateSchema.methods.validateEconomics = function () {
-  const {startingCapital, cashRule, metricDefinitions = []} = this.payload || {};
+  let payload = this.payload || {};
+  // Earlier built-in copies predate shared economics. Resolve their defaults
+  // for this application only, without rewriting the saved course or template.
+  const rule = this.key?.match(/^default_(.+)_101$/)?.[1];
+  if (payload.cashRule == null && rule && Object.hasOwn(rules, rule) &&
+      Array.isArray(payload.metricDefinitions)) {
+    const defaults = configureEconomics(
+      this.key,
+      payload.metricDefinitions,
+      rule === "supply_chain" ? supplyChainDefaults : {},
+    );
+    payload = {
+      ...payload,
+      ...defaults,
+      startingCapital: payload.startingCapital ?? defaults.startingCapital,
+      operatingDefaults: {
+        ...defaults.operatingDefaults,
+        ...payload.operatingDefaults,
+      },
+      metricDefinitions: defaults.metricDefinitions.map((metric, i) => ({
+        ...metric,
+        ...payload.metricDefinitions[i],
+      })),
+    };
+  }
+  const {startingCapital, cashRule, metricDefinitions = []} = payload;
   if (!Number.isFinite(startingCapital) || startingCapital < 0 ||
       !cashKeys(cashRule).every(key=>metricDefinitions.some(md=>md.key===key && md.dataType==="number" && md.isActive!==false))) {
     throw new Error("Template has incomplete cash configuration");
   }
+  return payload;
 };
 
 classroomTemplateSchema.methods.applyToClassroom = async function ({
@@ -1786,14 +1812,13 @@ classroomTemplateSchema.methods.applyToClassroom = async function ({
     metricDefinitionsSkipped: 0,
   };
 
-  const payload = this.payload || {};
+  const payload = this.validateEconomics();
   const defsByScope = normalizeVariableDefinitionsByAppliesTo(payload);
   const metricDefsPayload = Array.isArray(payload.metricDefinitions)
     ? payload.metricDefinitions
     : [];
   const Classroom = require("../classroom/classroom.model");
   const {startingCapital, operatingDefaults, cashRule} = payload;
-  this.validateEconomics();
   const updated = await Classroom.updateOne(
     {_id: classroomId, organization: organizationId, economicsLocked: {$ne:true}},
     {$set: {startingCapital, operatingDefaults, cashRule}}, {runValidators:true}

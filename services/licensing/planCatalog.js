@@ -32,9 +32,10 @@ function getPlan(planKey) {
 }
 
 function getDefaultFreeTeacherLimits() {
+  const limit = Number(process.env.FREE_TEACHER_CLASSROOM_LIMIT || 3);
   return {
     planKey: "free_teacher_workspace",
-    classroomLimit: Number(process.env.FREE_TEACHER_CLASSROOM_LIMIT || 3),
+    classroomLimit: Number.isSafeInteger(limit) && limit >= 0 ? limit : 3,
   };
 }
 
