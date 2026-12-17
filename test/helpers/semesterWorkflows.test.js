@@ -235,6 +235,8 @@ test("Blackboard changes require explicit mapping and preview, and remapping cle
   fireEvent.change(select, { target: { value: "2" } });
   fireEvent.click(screen.getByText("Preview changes"));
   assert.ok(await screen.findByText("Download reviewed CSV"));
+  assert.ok(screen.getByText("1 student matched · 1 score change · 0 issues"));
+  assert.ok(screen.getByText(/keeps its existing Blackboard grade/));
   assert.equal(calls[0].map[0].column, 2);
   fireEvent.change(select, { target: { value: "-1" } });
   assert.equal(screen.queryByText("Download reviewed CSV"), null);

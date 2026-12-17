@@ -67,6 +67,8 @@ const number = (value: number | null) =>
   value === null
     ? "—"
     : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+const pointLabel = (value: number | null) =>
+  `${number(value)} ${value === 1 ? "point" : "points"}`;
 const initialFilters: GradeFilters = {
   search: "",
   sort: "name",
@@ -205,7 +207,7 @@ function GradeDialog({
     >
       <div className="space-y-5">
         <p className="text-sm text-text-muted">
-          Maximum: {number(column.pointsPossible)} points.{" "}
+          Maximum: {pointLabel(column.pointsPossible)}.{" "}
           {column.pointsPossible !== null
             ? "Frozen when this challenge was created."
             : "Existing work is ungraded this semester."}
@@ -338,7 +340,7 @@ function GradeDialog({
                 >
                   <div className="font-medium">
                     {change.mode === "POINTS"
-                      ? `${number(change.points ?? null)} points`
+                      ? pointLabel(change.points ?? null)
                       : change.mode === "EXCUSED"
                         ? "Excused"
                         : change.mode === "AUTOMATIC"
@@ -607,7 +609,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
             {data && !data.columns.length
               ? "No challenges match these filters. "
               : ""}
-            {data?.totalStudents ?? "—"} students ·{" "}
+            {data?.totalStudents ?? "—"} {data?.totalStudents === 1 ? "student" : "students"} ·{" "}
             {data?.columns.length ?? "—"} {data?.columns.length === 1 ? "challenge" : "challenges"}
           </span>
           <span role="status" className="text-text-muted">
@@ -673,7 +675,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
                       <span className="mt-1 block text-xs font-normal text-text-muted">
                         {column.pointsPossible === null
                           ? "Ungraded"
-                          : `${number(column.pointsPossible)} points · fixed`}
+                          : `${pointLabel(column.pointsPossible)} · fixed`}
                         {column.excluded ? " · Excluded" : ""}
                       </span>
                     </button>
@@ -728,7 +730,7 @@ function ClassroomGradebook({ classroomId }: { classroomId: string }) {
                             column: data.columns[index],
                           })
                         }
-                        aria-label={`${row.name}, ${columnLabels?.[index]}, ${cell.completionStatus ? completionLabels[cell.completionStatus] : ""}: ${cell.effectivePoints === null ? labels[cell.status] : `${cell.effectivePoints} points`}`}
+                        aria-label={`${row.name}, ${columnLabels?.[index]}, ${cell.completionStatus ? completionLabels[cell.completionStatus] : ""}: ${cell.effectivePoints === null ? labels[cell.status] : pointLabel(cell.effectivePoints)}`}
                       >
                         <span
                           className={

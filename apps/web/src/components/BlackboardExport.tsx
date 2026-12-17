@@ -158,7 +158,7 @@ export default function BlackboardExport({
                       key={c.id}
                     >
                       <span>
-                        {c.title} ({c.pointsPossible} pts)
+                        {c.title} ({c.pointsPossible} {c.pointsPossible === 1 ? "pt" : "pts"})
                       </span>
                       <select
                         className="input min-w-0"
@@ -202,8 +202,13 @@ export default function BlackboardExport({
           {result && (
             <>
               <p className="font-semibold">
-                {result.matched} students matched · {result.changes.length}{" "}
-                score changes · {result.issues.length} issues
+                {result.matched} {result.matched === 1 ? "student" : "students"} matched ·{" "}
+                {result.changes.length} {result.changes.length === 1 ? "score change" : "score changes"} ·{" "}
+                {result.issues.length} {result.issues.length === 1 ? "issue" : "issues"}
+              </p>
+              <p className="text-sm">
+                Pending, excused, excluded and ungraded work keeps its existing Blackboard grade.
+                {!result.changes.length && " No scores to update."}
               </p>
               {result.issues.length > 0 && (
                 <details open>
