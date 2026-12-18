@@ -754,6 +754,19 @@ test("Classroom Model Integration Tests", async (t) => {
     );
     assert.equal(dashboard.leaderboardMetric.key, "qualityAvg");
     assert.equal(dashboard.leaderboardTop10[0].profileName, "Alpha");
+
+    await Challenge.collection.insertMany(challengeIds.map((_id, i) => ({
+      _id, classroomId: classDoc._id, organization: orgId, title: "Round",
+      week: i + 1, isPublished: true, isClosed: true, feedbackReleaseMode: "IMMEDIATE",
+    })));
+    await MetricDefinition.updateMany({ classroomId: classDoc._id }, {
+      $set: { "displayIn.studentLeaderboard": true },
+    });
+    const student = await Classroom.getStudentDashboard(classDoc._id, orgId, users[0]);
+    assert.deepEqual(
+      student.leaderboards.map(({ entries }) => entries.map((entry) => entry.metricTotal)),
+      [[70, 85], [30, 25], [4, 5], [60, 50]]
+    );
   });
 
   await t.test("getStudentDashboard static (with fix verification)", async () => {
@@ -965,6 +978,21 @@ test("Classroom Model Integration Tests", async (t) => {
     assert.equal(dashboard.classStatistics.participantCount, 2);
     assert.equal(dashboard.classStatistics.rank, 1);
     assert.equal(dashboard.classStatistics.averages.revenue, 2600);
+    assert.deepEqual(dashboard.leaderboards, []);
+
+    await MetricDefinition.updateOne({ classroomId: classDoc._id }, {
+      $set: { "displayIn.leaderboard": false, "displayIn.studentLeaderboard": true },
+    });
+    await MetricDefinition.backfillLeaderboardConfigurationForOrganization(orgId);
+    const student = await Classroom.getStudentDashboard(classDoc._id, orgId, studentId);
+    assert.equal(student.classStatistics.rank, 1);
+    assert.deepEqual(student.leaderboards[0].entries, [{
+      profileName: "Student Cafe", metricTotal: 2200, rank: 1, isSelf: true, isTied: false,
+    }]);
+    const teacher = await Classroom.getDashboard(classDoc._id, orgId);
+    assert.deepEqual(teacher.leaderboards, []);
+    assert.deepEqual(teacher.leaderboardTop10, []);
+    assert.equal(teacher.leaderboardMetric, null);
   });
 
   await t.test("Variable and Metric definition queries", async () => {
@@ -1053,6 +1081,36 @@ test("Classroom Model Integration Tests", async (t) => {
     const template = await ClassroomTemplate.copyGlobalToOrganization(orgId, "clerk-user");
     const seedStats = await template.applyToClassroom({classroomId:classDoc._id, organizationId:orgId, clerkUserId:"clerk-user"});
     assert.ok(seedStats.variableDefinitionsCreated > 0);
+
+    // Exercise the same metric writes and template snapshot a teacher uses.
+    const metrics = require("../metricDefinition/metricDefinition.controller");
+    const templates = require("../classroomTemplate/classroomTemplate.controller");
+    await Member.collection.insertOne({ _id: ownerId, clerkUserId: "clerk-user" });
+    const req = {
+      organization: { _id: orgId }, clerkUser: { id: "clerk-user" },
+      query: { classroomId: classDoc._id }, params: { key: "speed" },
+    };
+    const res = {
+      status(code) { assert.ok(code < 400, `Unexpected HTTP ${code}`); return this; },
+      json({ data }) { this.data = data; },
+    };
+    await metrics.createMetricDefinition({ ...req, body: {
+      classroomId: classDoc._id, key: "speed", label: "Speed", dataType: "number",
+      displayIn: { studentLeaderboard: true }, aggregation: "avg", leaderboardSortDirection: "asc",
+    } }, res);
+    assert.equal(res.data.displayIn.studentLeaderboard, true);
+    await metrics.updateMetricDefinition({ ...req, body: { displayIn: { kpi: true } } }, res);
+    assert.equal(res.data.displayIn.studentLeaderboard, true);
+    await templates.createFromClassroom({ ...req, body: { key: "snapshot" } }, res);
+    const target = await Classroom.create({
+      name: "Copied class", ownership: ownerId, organization: orgId, createdBy: "test", updatedBy: "test",
+    });
+    await res.data.applyToClassroom({ classroomId: target._id, organizationId: orgId, clerkUserId: "clerk-user" });
+    const copied = await MetricDefinition.find({ classroomId: target._id }).lean();
+    const visible = MetricDefinition.selectLeaderboardDefinitions(copied, "student");
+    assert.deepEqual(visible.map(({ definition, direction }) => [
+      definition.key, definition.aggregation, direction, definition.displayIn.leaderboard,
+    ]), [["speed", "avg", "asc", false]]);
 
     // Verify definitions were created
     const defs = await VariableDefinition.find({ classroomId: classDoc._id });

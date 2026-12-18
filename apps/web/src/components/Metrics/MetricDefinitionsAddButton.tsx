@@ -32,6 +32,7 @@ function toDefaults(def?: MetricDefinition): MetricDefinitionsFormValues {
       kpi: def?.displayIn?.kpi ?? false,
       chart: def?.displayIn?.chart ?? false,
       leaderboard: def?.displayIn?.leaderboard ?? false,
+      studentLeaderboard: def?.displayIn?.studentLeaderboard ?? false,
       detail: def?.displayIn?.detail ?? true,
     },
     defaultInitialValueText:
@@ -123,13 +124,13 @@ const MetricDefinitionsAddButton: React.FC<Props> = ({
         aggregation: values.aggregation,
         leaderboardSortDirection: values.leaderboardSortDirection,
         isPrimaryLeaderboardMetric:
-          values.dataType === "number" && values.displayIn.leaderboard
-            ? values.isPrimaryLeaderboardMetric
-            : false,
+          values.dataType === "number" && values.isActive && values.isPrimaryLeaderboardMetric,
         displayIn: {
           ...values.displayIn,
           leaderboard:
             values.dataType === "number" && values.displayIn.leaderboard,
+          studentLeaderboard:
+            values.dataType === "number" && values.displayIn.studentLeaderboard,
         },
         defaultInitialValue: parseInitialValue(
           values.dataType,

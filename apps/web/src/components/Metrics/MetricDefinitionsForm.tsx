@@ -1,4 +1,5 @@
 import React from "react";
+import { calculationLabels, rankingLabel } from "../../utils/formatMetric";
 import { useFormContext, useWatch } from "react-hook-form";
 
 export type MetricDefinitionsFormValues = {
@@ -15,6 +16,7 @@ export type MetricDefinitionsFormValues = {
     kpi: boolean;
     chart: boolean;
     leaderboard: boolean;
+    studentLeaderboard: boolean;
     detail: boolean;
   };
   defaultInitialValueText?: string;
@@ -29,10 +31,20 @@ type Props = {
 const MetricDefinitionsForm: React.FC<Props> = ({ disabled }) => {
   const { register, control } = useFormContext<MetricDefinitionsFormValues>();
   const dataType = useWatch({ control, name: "dataType" });
-  const showOnLeaderboard = useWatch({
+  const [active, label, aggregation, direction] = useWatch({
     control,
-    name: "displayIn.leaderboard",
+    name: ["isActive", "label", "aggregation", "leaderboardSortDirection"],
   });
+  const canRank = active && dataType === "number";
+  const metric = label?.trim() || "this metric";
+  const explanations = {
+    sum: `the total of ${metric} across challenges`,
+    avg: `the average of ${metric} across challenges with a recorded value`,
+    last: `the latest recorded value of ${metric}`,
+    max: `the highest recorded value of ${metric} across challenges`,
+    min: `the lowest recorded value of ${metric} across challenges`,
+    none: `the latest recorded value of ${metric} without combining results`,
+  };
 
   return (
     <div className="flex flex-col gap-5">
@@ -48,7 +60,7 @@ const MetricDefinitionsForm: React.FC<Props> = ({ disabled }) => {
         />
       </div>
 
-      <div className="!grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="!grid grid-cols-1 gap-4 md:grid-cols-2">
         <div>
           <label className="label" htmlFor="md-dataType">
             Data type *
@@ -82,25 +94,6 @@ const MetricDefinitionsForm: React.FC<Props> = ({ disabled }) => {
             <option value="text">Text</option>
           </select>
         </div>
-
-        <div>
-          <label className="label" htmlFor="md-aggregation">
-            Aggregation *
-          </label>
-          <select
-            id="md-aggregation"
-            className="input"
-            disabled={disabled}
-            {...register("aggregation", { required: true })}
-          >
-            <option value="sum">Sum</option>
-            <option value="avg">Average</option>
-            <option value="last">Last</option>
-            <option value="max">Max</option>
-            <option value="min">Min</option>
-            <option value="none">None</option>
-          </select>
-        </div>
       </div>
 
       <div className="!grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -128,7 +121,7 @@ const MetricDefinitionsForm: React.FC<Props> = ({ disabled }) => {
             disabled={disabled}
             {...register("aiPromptRule")}
           />
-          <p className="mt-1 text-xs text-text-muted">
+          <p className="mt-1 text-xs text-text-secondary">
             Sent to the AI when computing this metric.
           </p>
         </div>
@@ -136,8 +129,10 @@ const MetricDefinitionsForm: React.FC<Props> = ({ disabled }) => {
 
       <section className="rounded-lg border border-ui-border bg-ui-surface-muted p-4">
         <div>
-          <h3 className="text-sm font-semibold text-text-primary">Visibility</h3>
-          <p className="mt-0.5 text-xs text-text-muted">
+          <h3 className="text-sm font-semibold text-text-primary">
+            Visibility
+          </h3>
+          <p className="mt-0.5 text-xs text-text-secondary">
             Choose where this metric appears for instructors and students.
           </p>
         </div>
@@ -152,7 +147,9 @@ const MetricDefinitionsForm: React.FC<Props> = ({ disabled }) => {
                 disabled={disabled}
                 {...register(`displayIn.${slot}` as const)}
               />
-              {slot === "kpi" ? "KPI" : `${slot[0].toUpperCase()}${slot.slice(1)}`}
+              {slot === "kpi"
+                ? "KPI"
+                : `${slot[0].toUpperCase()}${slot.slice(1)}`}
             </label>
           ))}
         </div>
@@ -160,26 +157,53 @@ const MetricDefinitionsForm: React.FC<Props> = ({ disabled }) => {
         <div className="my-4 border-t border-ui-border" />
 
         <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-text-primary">
-                Leaderboard
-              </h3>
-              <p className="mt-0.5 text-xs text-text-muted">
-                Rank cumulative results using this metric&apos;s aggregation.
-              </p>
-            </div>
+          <div>
+            <h3 className="text-sm font-semibold text-text-primary">
+              Leaderboard
+            </h3>
+            <p className="mt-1 text-xs text-text-secondary">
+              {canRank
+                ? "Teachers see all calculated results. Students see the top five store names and scores from released challenges, plus their own rank."
+                : "Only active numeric metrics can be ranked."}
+            </p>
+          </div>
+          <div className="!grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="flex items-center gap-2 text-sm font-medium">
               <input
                 type="checkbox"
-                disabled={disabled || dataType !== "number"}
+                disabled={disabled || !canRank}
                 {...register("displayIn.leaderboard")}
               />
-              Show on leaderboard
+              Show on teacher leaderboard
             </label>
-          </div>
-
-          <div className="!grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input
+                type="checkbox"
+                disabled={disabled || !canRank}
+                {...register("displayIn.studentLeaderboard")}
+              />
+              Show on student leaderboard
+            </label>
+            <div>
+              <label className="label" htmlFor="md-aggregation">
+                Calculation *
+              </label>
+              <select
+                id="md-aggregation"
+                className="input"
+                disabled={disabled}
+                {...register("aggregation", { required: true })}
+              >
+                {Object.entries(calculationLabels).map(([value, name]) => (
+                  <option key={value} value={value}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-xs text-text-secondary">
+                Also used for classroom totals.
+              </p>
+            </div>
             <div>
               <label className="label" htmlFor="md-leaderboard-direction">
                 Ranking
@@ -187,38 +211,40 @@ const MetricDefinitionsForm: React.FC<Props> = ({ disabled }) => {
               <select
                 id="md-leaderboard-direction"
                 className="input"
-                disabled={
-                  disabled || !showOnLeaderboard || dataType !== "number"
-                }
+                disabled={disabled || !canRank}
                 {...register("leaderboardSortDirection")}
               >
-                <option value="desc">Highest value wins</option>
-                <option value="asc">Lowest value wins</option>
+                <option value="desc">{rankingLabel("desc")}</option>
+                <option value="asc">{rankingLabel("asc")}</option>
               </select>
             </div>
-            <label
-              className={`flex items-start gap-3 rounded-md border border-ui-border bg-ui-surface px-3 py-2.5 ${
-                !showOnLeaderboard || dataType !== "number" ? "opacity-60" : ""
-              }`}
-            >
-              <input
-                className="mt-1"
-                type="checkbox"
-                disabled={
-                  disabled || !showOnLeaderboard || dataType !== "number"
-                }
-                {...register("isPrimaryLeaderboardMetric")}
-              />
-              <span>
-                <span className="block text-sm font-medium text-text-primary">
-                  Primary metric
-                </span>
-                <span className="block text-xs text-text-muted">
-                  Used for overall student rank and debriefs.
-                </span>
-              </span>
-            </label>
           </div>
+          {canRank && (
+            <p
+              className="rounded-md bg-brand-teal/10 p-3 text-sm text-text-primary"
+              aria-live="polite"
+            >
+              Stores are ranked by {explanations[aggregation]}.{" "}
+              {rankingLabel(direction)}.
+            </p>
+          )}
+          <label className="flex items-start gap-3 rounded-md border border-ui-border bg-ui-surface px-3 py-2.5">
+            <input
+              className="mt-1"
+              type="checkbox"
+              disabled={disabled || !canRank}
+              {...register("isPrimaryLeaderboardMetric")}
+            />
+            <span>
+              <span className="block text-sm font-medium text-text-primary">
+                Primary metric
+              </span>
+              <span className="block text-xs text-text-secondary">
+                Used for private weekly class standing and debriefs, even when
+                hidden on both leaderboards.
+              </span>
+            </span>
+          </label>
         </div>
       </section>
 

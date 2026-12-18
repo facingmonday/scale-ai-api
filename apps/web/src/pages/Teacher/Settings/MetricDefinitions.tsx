@@ -8,6 +8,7 @@ import { useAuth } from "../../../context/AuthContext";
 import { useGlobalContext } from "../../../context/GlobalContext";
 import metricDefinitionsService from "../../../services/metricDefinition";
 import type { MetricDefinition } from "../../../types/metric";
+import { calculationLabels, rankingLabel } from "../../../utils/formatMetric";
 import MetricDefinitionsAddButton from "../../../components/Metrics/MetricDefinitionsAddButton";
 
 type Props = {
@@ -145,7 +146,8 @@ const MetricDefinitions: React.FC<Props> = ({ classroomId: classroomIdProp }) =>
         <Column field="format" header="Format" sortable sortField="format" />
         <Column
           field="aggregation"
-          header="Aggregation"
+          header="Calculation"
+          body={(row: MetricDefinition) => calculationLabels[row.aggregation]}
           sortable
           sortField="aggregation"
         />
@@ -153,18 +155,29 @@ const MetricDefinitions: React.FC<Props> = ({ classroomId: classroomIdProp }) =>
           header="Display In"
           body={(row: MetricDefinition) => {
             const slots = (
-              ["table", "kpi", "chart", "leaderboard", "detail"] as const
+              ["table", "kpi", "chart", "detail"] as const
             ).filter((s) => row.displayIn?.[s]);
             return slots.length > 0 ? slots.join(", ") : "—";
           }}
         />
         <Column
-          header="Leaderboard"
-          body={(row: MetricDefinition) =>
-            row.displayIn?.leaderboard
-              ? `${row.leaderboardSortDirection === "asc" ? "Ascending" : "Descending"}${row.isPrimaryLeaderboardMetric ? " · Primary" : ""}`
-              : "—"
-          }
+          header="Leaderboards"
+          body={(row: MetricDefinition) => {
+            if (row.dataType !== "number" || row.isActive === false) return "—";
+            const audiences = [
+              row.displayIn?.leaderboard && "Teacher",
+              row.displayIn?.studentLeaderboard && "Student",
+            ].filter(Boolean);
+            return (
+              <div className="min-w-36">
+                <div className="font-medium">
+                  {audiences.join(" · ") || "Hidden"}
+                  {row.isPrimaryLeaderboardMetric && <strong className="text-text-brand"> · Primary</strong>}
+                </div>
+                <div className="text-xs text-text-muted">{rankingLabel(row.leaderboardSortDirection)}</div>
+              </div>
+            );
+          }}
         />
         <Column
           field="isActive"

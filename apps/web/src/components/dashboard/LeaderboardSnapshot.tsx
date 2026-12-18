@@ -1,160 +1,123 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { useAuth } from "../../context/AuthContext";
-import classroomService from "../../services/classroom";
-import { formatMetricValue } from "../../utils/formatMetric";
-import type { MetricDefinition } from "../../types/metric";
+import {
+  calculationLabels,
+  formatMetricValue,
+  rankingLabel,
+} from "../../utils/formatMetric";
 import type {
   ClassDashboard,
   LeaderboardCategory,
   LeaderboardEntry,
+  StudentDashboardResponse,
+  StudentLeaderboardEntry,
 } from "../../types/dashboard";
 
-interface LeaderboardSnapshotProps {
-  challengeId?: string | null;
-  variant?: "student" | "teacher";
-  dashboard?: ClassDashboard | null;
+type LeaderboardSnapshotProps =
+  | { variant: "teacher"; dashboard: ClassDashboard | null }
+  | { variant: "student"; dashboard: StudentDashboardResponse };
+
+function teacherCategories(
+  dashboard: ClassDashboard | null
+): LeaderboardCategory[] {
+  if (dashboard?.leaderboards?.length) return dashboard.leaderboards;
+  if (!dashboard?.leaderboardMetric) return [];
+  return [
+    {
+      metric: dashboard.leaderboardMetric,
+      direction: dashboard.leaderboardMetric.leaderboardSortDirection ?? "desc",
+      entries: dashboard.leaderboardTop10 || [],
+    },
+  ];
 }
 
-function metricDefinitionFor(category: LeaderboardCategory): MetricDefinition {
-  return {
-    key: category.metric.key,
-    label: category.metric.label,
-    format: category.metric.format,
-    aggregation: category.metric.aggregation ?? "sum",
-    dataType: "number",
-  } as MetricDefinition;
-}
-
-function displayRank(entries: LeaderboardEntry[], entry: LeaderboardEntry, index: number) {
-  const rank = entry.rank ?? index + 1;
-  const isTie = entry.isTied || entries.some(
-    (candidate, candidateIndex) =>
-      candidateIndex !== index && candidate.metricTotal === entry.metricTotal
-  );
-  return isTie ? `T-${rank}` : String(rank);
-}
-
-const LeaderboardSnapshot: React.FC<LeaderboardSnapshotProps> = ({
-  challengeId,
-  variant = "student",
-  dashboard: dashboardProp,
-}) => {
-  const { activeClassroom } = useAuth();
-  const [fetchedDashboard, setFetchedDashboard] =
-    useState<ClassDashboard | null>(null);
-  const [isFetching, setIsFetching] = useState(true);
-  const classroomId = activeClassroom?._id ?? null;
-  const dashboard =
-    dashboardProp !== undefined ? dashboardProp : fetchedDashboard;
-  const isLoading =
-    dashboardProp === undefined && Boolean(classroomId) && isFetching;
-
-  useEffect(() => {
-    if (dashboardProp !== undefined || !classroomId) return;
-
-    const fetchData = async () => {
-      setIsFetching(true);
-      try {
-        setFetchedDashboard(
-          await classroomService.getAdminDashboard(classroomId)
-        );
-      } catch (err) {
-        console.error("Failed to fetch leaderboard:", err);
-        setFetchedDashboard(null);
-      } finally {
-        setIsFetching(false);
-      }
-    };
-
-    void fetchData();
-  }, [classroomId, challengeId, variant, dashboardProp]);
-
-  const categories = useMemo<LeaderboardCategory[]>(() => {
-    if (dashboard?.leaderboards?.length) return dashboard.leaderboards;
-    if (!dashboard?.leaderboardMetric) return [];
-    return [
-      {
-        metric: dashboard.leaderboardMetric,
-        direction: "desc",
-        entries: (dashboard.leaderboardTop10 || []).map((entry, index) => ({
-          ...entry,
-          rank: index + 1,
-        })),
-      },
-    ];
-  }, [dashboard]);
+function LeaderboardSnapshot(props: LeaderboardSnapshotProps) {
+  const student = props.variant === "student";
+  const categories =
+    props.variant === "student"
+      ? (props.dashboard.leaderboards ?? [])
+      : teacherCategories(props.dashboard);
+  if (student && !categories.length) return null;
 
   return (
     <section className="w-full" aria-labelledby="leaderboard-heading">
       <div className="mb-4">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <h2 id="leaderboard-heading" className="heading-lg">
-            Leaderboard
-          </h2>
-          <span className="text-text-muted text-sm">Cumulative performance</span>
-        </div>
-        <p className="text-text-muted text-sm mt-1">
-          Rankings include all challenge results for this classroom.
+        <h2 id="leaderboard-heading" className="heading-lg">
+          {student ? "Classroom Leaderboard" : "Leaderboard"}
+        </h2>
+        <p className="text-text-secondary text-sm mt-1">
+          {student
+            ? "Top five stores for each metric across released challenges."
+            : "Rankings include all calculated challenge results, including unreleased results."}
         </p>
       </div>
 
-      {isLoading ? (
+      {!categories.length ? (
         <div className="card">
-          <p className="text-text-muted text-sm">Loading leaderboards…</p>
-        </div>
-      ) : categories.length === 0 ? (
-        <div className="card">
-          <p className="text-text-muted text-sm">
-            {variant === "student"
-              ? "Leaderboards will appear when your class starts posting results."
-              : "No leaderboard data is configured for this classroom."}
+          <p className="text-text-secondary text-sm">
+            No leaderboard data is configured for this classroom.
           </p>
         </div>
       ) : (
-        <div className="!grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="!grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {categories.map((category) => {
-            const definition = metricDefinitionFor(category);
-            const entries =
-              variant === "student"
-                ? category.entries.slice(0, 3)
-                : category.entries.slice(0, 5);
+            const { metric, direction } = category;
+            const calculation =
+              metric.aggregation === "none"
+                ? "last"
+                : (metric.aggregation ?? "sum");
+            const rows: (LeaderboardEntry | StudentLeaderboardEntry)[] =
+              category.entries.slice(0, 5);
+            if ("ownEntry" in category && category.ownEntry)
+              rows.push(category.ownEntry);
             return (
-              <article key={category.metric.key} className="card min-w-0">
-                <div className="flex items-start justify-between gap-3 mb-3">
-                  <div className="min-w-0">
-                    <h3 className="heading-md truncate">{category.metric.label}</h3>
-                    <p className="text-text-muted text-xs mt-1">
-                      {category.direction === "asc" ? "Lowest wins" : "Highest wins"}
-                    </p>
-                  </div>
-                  <span className="shrink-0 rounded-full bg-ui-muted px-2 py-1 text-text-muted text-xs">
-                    Cumulative
-                  </span>
-                </div>
-
-                {entries.length === 0 ? (
-                  <p className="text-text-muted text-sm py-4">
-                    No {category.metric.label.toLowerCase()} data yet.
+              <article key={metric.key} className="card min-w-0 !p-4 sm:!p-5">
+                <h3 className="heading-md [overflow-wrap:anywhere]">
+                  {metric.label}
+                </h3>
+                <p className="text-text-secondary text-xs mt-1 mb-3">
+                  {calculationLabels[calculation]} · {rankingLabel(direction)}
+                </p>
+                {!rows.length ? (
+                  <p className="text-text-secondary text-sm py-4">
+                    {student ? "No released scores yet." : "No scores yet."}
                   </p>
                 ) : (
-                  <div className="space-y-2">
-                    {entries.map((entry, index) => (
-                      <div
-                        key={`${category.metric.key}:${entry.userId}`}
-                        className="!grid w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-2"
-                      >
-                        <span className="text-text-muted text-sm tabular-nums">
-                          {displayRank(entries, entry, index)}.
-                        </span>
-                        <span className="min-w-0 truncate font-medium">
-                          {entry.profileName}
-                        </span>
-                        <span className="font-semibold tabular-nums text-right">
-                          {formatMetricValue(entry.metricTotal, definition)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  <ol className="space-y-1">
+                    {rows.map((entry, index) => {
+                      const self = "isSelf" in entry && entry.isSelf;
+                      const tied =
+                        entry.isTied ??
+                        rows.some(
+                          (other) =>
+                            other !== entry &&
+                            other.metricTotal === entry.metricTotal
+                        );
+                      return (
+                        <li
+                          key={index}
+                          className={`!grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg px-2 py-2 text-sm ${
+                            self
+                              ? "bg-brand-teal/10 text-text-primary ring-1 ring-brand-teal"
+                              : ""
+                          }`}
+                        >
+                          <span className="min-w-6 tabular-nums">
+                            {tied ? "T-" : ""}
+                            {entry.rank ?? index + 1}.
+                          </span>
+                          <span className="min-w-0 [overflow-wrap:anywhere] font-medium">
+                            {entry.profileName}
+                            {self && <strong> (You)</strong>}
+                          </span>
+                          <span className="max-w-32 [overflow-wrap:anywhere] font-semibold tabular-nums text-right">
+                            {formatMetricValue(entry.metricTotal, {
+                              format: metric.format,
+                              dataType: "number",
+                            })}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ol>
                 )}
               </article>
             );
@@ -163,6 +126,6 @@ const LeaderboardSnapshot: React.FC<LeaderboardSnapshotProps> = ({
       )}
     </section>
   );
-};
+}
 
 export default LeaderboardSnapshot;

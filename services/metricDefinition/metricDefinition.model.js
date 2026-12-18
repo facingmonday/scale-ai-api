@@ -39,6 +39,11 @@ const SUPPLY_CHAIN_ASCENDING_KEYS = ["costs", "waste"];
  *           properties:
  *             leaderboard:
  *               type: boolean
+ *               description: Display on the teacher leaderboard.
+ *             studentLeaderboard:
+ *               type: boolean
+ *               default: false
+ *               description: Share top store names and scores for released results with students.
  *         leaderboardSortDirection:
  *           type: string
  *           enum: [asc, desc]
@@ -118,6 +123,7 @@ const metricDefinitionSchema = new mongoose.Schema({
     kpi: { type: Boolean, default: false },
     chart: { type: Boolean, default: false },
     leaderboard: { type: Boolean, default: false },
+    studentLeaderboard: { type: Boolean, default: false },
     detail: { type: Boolean, default: true },
   },
   // Optional initial value used to seed the "Week 0" LedgerEntry
@@ -197,6 +203,7 @@ metricDefinitionSchema.statics.createDefinition = async function (
       kpi: !!payload.displayIn?.kpi,
       chart: !!payload.displayIn?.chart,
       leaderboard: !!payload.displayIn?.leaderboard,
+      studentLeaderboard: payload.displayIn?.studentLeaderboard === true,
       detail: payload.displayIn?.detail !== false,
     },
     defaultInitialValue:
@@ -241,13 +248,14 @@ metricDefinitionSchema.statics.getActive = async function (classroomId) {
   });
 };
 
-function isLeaderboardEligible(definition) {
-  return !!(
-    definition &&
-    definition.dataType === "number" &&
-    definition.isActive !== false &&
-    definition.displayIn?.leaderboard
-  );
+function isNumericMetric(definition) {
+  return definition?.dataType === "number" && definition.isActive !== false;
+}
+
+// A private weekly rank and instructor debrief can still use a hidden primary.
+function isPrimaryCandidate(definition) {
+  return isNumericMetric(definition) &&
+    (definition.isPrimaryLeaderboardMetric || definition.displayIn?.leaderboard);
 }
 
 function sortLeaderboardDefinitions(definitions) {
@@ -264,7 +272,7 @@ metricDefinitionSchema.statics.selectLeaderboardDefinition = function (
 ) {
   const eligible = sortLeaderboardDefinitions(
     (Array.isArray(definitions) ? definitions : []).filter(
-      isLeaderboardEligible
+      isPrimaryCandidate
     )
   );
   return (
@@ -276,11 +284,13 @@ metricDefinitionSchema.statics.selectLeaderboardDefinition = function (
 
 /** Select every configured leaderboard metric in display order. */
 metricDefinitionSchema.statics.selectLeaderboardDefinitions = function (
-  definitions
+  definitions,
+  audience = "teacher"
 ) {
+  const flag = audience === "student" ? "studentLeaderboard" : "leaderboard";
   const selected = sortLeaderboardDefinitions(
     (Array.isArray(definitions) ? definitions : []).filter(
-      isLeaderboardEligible
+      (definition) => isNumericMetric(definition) && definition.displayIn?.[flag] === true
     )
   );
   return selected.map((definition) => ({
@@ -305,7 +315,7 @@ metricDefinitionSchema.statics.ensurePrimaryLeaderboardMetric = async function (
     organization: organizationId,
     isActive: true,
     dataType: "number",
-    "displayIn.leaderboard": true,
+    $or: [{ "displayIn.leaderboard": true }, { isPrimaryLeaderboardMetric: true }],
   }).sort({ sortOrder: 1, label: 1 });
 
   if (definitions.length === 0) {
@@ -430,27 +440,13 @@ metricDefinitionSchema.statics.backfillLeaderboardConfigurationForOrganization =
     let primariesAssigned = 0;
     for (const [classroomId, classroomDefinitions] of byClassroom) {
       const eligible = sortLeaderboardDefinitions(
-        classroomDefinitions.filter(isLeaderboardEligible)
+        classroomDefinitions.filter(isPrimaryCandidate)
       );
-      const allPrimaries = classroomDefinitions.filter(
-        (definition) => definition.isPrimaryLeaderboardMetric
-      );
-      if (eligible.length === 0) {
-        if (allPrimaries.length > 0) {
-          await this.ensurePrimaryLeaderboardMetric(
-            classroomId,
-            organizationId,
-            undefined,
-            clerkUserId
-          );
-          primariesAssigned += 1;
-        }
-        continue;
-      }
+      if (!eligible.length) continue;
       const primaries = eligible.filter(
         (definition) => definition.isPrimaryLeaderboardMetric
       );
-      if (primaries.length === 1 && allPrimaries.length === 1) continue;
+      if (primaries.length === 1) continue;
       const preferredKey =
         primaries[0]?.key ||
         (canonicalClassroomIds.includes(classroomId)

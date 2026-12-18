@@ -29,7 +29,7 @@ function backfillTemplateLeaderboardConfiguration(metricDefinitions) {
       (definition) =>
         definition?.dataType === "number" &&
         definition.isActive !== false &&
-        definition.displayIn?.leaderboard
+        (definition.displayIn?.leaderboard || definition.isPrimaryLeaderboardMetric)
     )
     .sort((a, b) => {
       const orderDifference = (a.sortOrder || 0) - (b.sortOrder || 0);

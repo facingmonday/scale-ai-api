@@ -171,7 +171,14 @@ exports.updateMetricDefinition = async function (req, res) {
     ];
 
     allowedFields.forEach((field) => {
-      if (req.body[field] !== undefined) {
+      if (field === "displayIn" && req.body.displayIn) {
+        // Older clients and partial edits may omit either leaderboard flag.
+        for (const slot of ["table", "kpi", "chart", "detail", "leaderboard", "studentLeaderboard"]) {
+          if (req.body.displayIn[slot] !== undefined) {
+            definition.displayIn[slot] = req.body.displayIn[slot];
+          }
+        }
+      } else if (req.body[field] !== undefined) {
         definition[field] = req.body[field];
       }
     });

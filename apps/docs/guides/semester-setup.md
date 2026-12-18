@@ -12,6 +12,14 @@ Start with a registration roster and a fresh Blackboard Ultra gradebook download
 6. **Schedule** — Set the course timezone and save. Create the first challenge and publish it or schedule publication. Confirm the deadline and lock time separately.
 7. **Launch** — Refresh the checklist. Once the preceding steps are ready, copy the invitation link and share it with the section. Copying a link does not email students.
 
+## Choose what appears on the leaderboard
+
+Open **Definitions → Metric Definitions** and edit an active numeric metric. Under **Leaderboard**, select **Show on teacher leaderboard**, **Show on student leaderboard**, or both. Student visibility starts off by default. Saved classroom templates carry these choices forward.
+
+Choose **Calculation** and **Ranking**, review the explanation and save. For example, use **Total** and **Highest value wins** for cumulative profit, or **Average** and **Lowest value wins** for average waste. Calculation also affects classroom totals. **None** uses the latest recorded value for ranking.
+
+Teachers see all calculated results. Students see only released results, so the two boards can differ until you release feedback. Each student sees the top five store names and scores plus their own standing. Ask students to choose store names they are comfortable sharing. The **Primary metric** still determines private weekly class standing and debriefs even when hidden on both boards.
+
 ## Review the roster
 
 Choose the registration spreadsheet first. CSV, TSV, XLS and XLSX are supported. Put headers in the first row of the first sheet. Supply email addresses and keep identifiers as text, including any leading zeros. An optional Blackboard download supplies **Username** and **Student ID**. Expand **Check column mapping** to correct any missed headers.

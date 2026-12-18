@@ -123,3 +123,19 @@ test("returns no primary when no eligible leaderboard metrics exist", () => {
     null
   );
 });
+
+test("teacher and student boards opt in independently of private weekly rank", () => {
+  const definitions = [
+    { key: "private", isPrimaryLeaderboardMetric: true },
+    { key: "teacher", displayIn: { leaderboard: true } },
+    { key: "student", displayIn: { studentLeaderboard: true } },
+    { key: "both", displayIn: { leaderboard: true, studentLeaderboard: true } },
+    { key: "text", dataType: "string", displayIn: { studentLeaderboard: true } },
+    { key: "inactive", isActive: false, displayIn: { studentLeaderboard: true } },
+  ].map((metric, sortOrder) => ({ dataType: "number", sortOrder, ...metric }));
+  const keys = (audience) => Model.selectLeaderboardDefinitions(definitions, audience)
+    .map(({ definition }) => definition.key);
+  assert.deepEqual(keys("teacher"), ["teacher", "both"]);
+  assert.deepEqual(keys("student"), ["student", "both"]);
+  assert.equal(Model.selectLeaderboardDefinition(definitions).key, "private");
+});

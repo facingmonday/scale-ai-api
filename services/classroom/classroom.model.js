@@ -19,6 +19,7 @@ async function buildLeaderboardCategory({
   definition,
   direction,
   limit = 5,
+  student,
 }) {
   const metricField = `metrics.${definition.key}`;
   const metricExpression = `$${metricField}`;
@@ -40,7 +41,7 @@ async function buildLeaderboardCategory({
       $match: {
         classroomId: new mongoose.Types.ObjectId(classroomId),
         organization: new mongoose.Types.ObjectId(organizationId),
-        challengeId: { $ne: null },
+        challengeId: student ? { $in: student.releasedIds } : { $ne: null },
         [metricField]: { $type: "number" },
       },
     },
@@ -101,27 +102,39 @@ async function buildLeaderboardCategory({
         profileName: 1,
         userId: 1,
       },
-    },
-    // Fetch one extra row so a tie crossing the five-row cutoff is still
-    // identified for the final visible entry.
-    { $limit: limit + 1 }
+    }
   );
 
-  const rows = await LedgerEntry.aggregate(pipeline);
-  let previousValue;
+  if (student) {
+    // Rank the full class to find the viewer even beyond the top five. Never
+    // return classmates' identifiers from the student aggregation.
+    pipeline.push({
+      $project: {
+        profileName: 1,
+        metricTotal: 1,
+        isSelf: { $eq: ["$userId", new mongoose.Types.ObjectId(student.memberId)] },
+      },
+    });
+  } else {
+    // One extra row detects ties crossing the displayed cutoff.
+    pipeline.push({ $limit: limit + 1 });
+  }
+
+  const rows = student && !student.releasedIds.length
+    ? []
+    : await LedgerEntry.aggregate(pipeline);
   let previousRank = 0;
-  const rankedRows = rows.map((row, index) => {
-    const rank =
-      index > 0 && row.metricTotal === previousValue ? previousRank : index + 1;
-    previousValue = row.metricTotal;
-    previousRank = rank;
-    const isTied = rows.some(
-      (candidate, candidateIndex) =>
-        candidateIndex !== index && candidate.metricTotal === row.metricTotal
-    );
-    return { ...row, rank, isTied };
+  const entries = [];
+  let ownEntry = null;
+  rows.forEach((row, index) => {
+    const tiedWithPrevious = rows[index - 1]?.metricTotal === row.metricTotal;
+    if (!tiedWithPrevious) previousRank = index + 1;
+    if (index >= limit && !row.isSelf) return;
+    const isTied = tiedWithPrevious || rows[index + 1]?.metricTotal === row.metricTotal;
+    const entry = { ...row, rank: previousRank, isTied };
+    if (index < limit) entries.push(entry);
+    else ownEntry = entry;
   });
-  const entries = rankedRows.slice(0, limit);
 
   return {
     metric: {
@@ -135,6 +148,7 @@ async function buildLeaderboardCategory({
     },
     direction,
     entries,
+    ...(student && { ownEntry }),
   };
 }
 /**
@@ -578,7 +592,8 @@ classroomSchema.statics.getDashboard = async function (
 classroomSchema.statics.getStudentDashboard = async function (
   classroomId,
   organizationId,
-  memberId
+  memberId,
+  { includeLeaderboards = true } = {}
 ) {
   const classDoc = await this.findOne({
     _id: classroomId,
@@ -677,22 +692,36 @@ classroomSchema.statics.getStudentDashboard = async function (
     ...require("../decision/completion").submittedQuery,
   });
   const challengeIds = releasedChallenges.map((challenge) => challenge._id);
-  const [studentEntries, outcomes] = challengeIds.length
-    ? await Promise.all([
-        LedgerEntry.find({
+  const selections = includeLeaderboards
+    ? MetricDefinition.selectLeaderboardDefinitions(metricDefinitions, "student")
+    : [];
+  const [studentEntries, outcomes, leaderboards] = await Promise.all([
+    challengeIds.length
+      ? LedgerEntry.find({
           classroomId,
           organization: organizationId,
           userId: memberId,
           challengeId: { $in: challengeIds },
-        }).lean(),
-        Outcome.find({
+        }).lean()
+      : [],
+    challengeIds.length
+      ? Outcome.find({
           organization: organizationId,
           challengeId: { $in: challengeIds },
         })
           .select("challengeId notes")
-          .lean(),
-      ])
-    : [[], []];
+          .lean()
+      : [],
+    Promise.all(selections.map(({ definition, direction }) =>
+      buildLeaderboardCategory({
+        classroomId,
+        organizationId,
+        definition,
+        direction,
+        student: { memberId, releasedIds: challengeIds },
+      })
+    )),
+  ]);
 
   const metricsToObject = (metrics) => {
     if (!metrics) return {};
@@ -817,6 +846,7 @@ classroomSchema.statics.getStudentDashboard = async function (
     recentResults,
     completedChallengeCount,
     classStatistics,
+    leaderboards,
   };
 };
 

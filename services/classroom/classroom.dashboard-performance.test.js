@@ -26,6 +26,7 @@ test("dashboard query count stays bounded for a large classroom", async (t) => {
   const challenges = Array.from({ length: 12 }, (_, week) => ({
     ...scope, _id: new mongoose.Types.ObjectId(), title: `Week ${week + 1}`,
     week: week + 1, isPublished: true, isClosed: week < 11,
+    isFeedbackReleased: week < 10, feedbackReleaseMode: "MANUAL",
   }));
   // Insert fixtures directly to avoid unrelated simulation/notification save hooks.
   await Member.collection.insertMany(users.map((_id, index) => ({
@@ -44,7 +45,8 @@ test("dashboard query count stays bounded for a large classroom", async (t) => {
     ["revenue", "sum"], ["profit", "avg"], ["cash", "last"],
   ].map(([key, aggregation], sortOrder) => ({
     ...scope, key, label: key, aggregation, sortOrder, dataType: "number",
-    displayIn: { leaderboard: true }, isPrimaryLeaderboardMetric: sortOrder === 0,
+    displayIn: { leaderboard: true, studentLeaderboard: true },
+    isPrimaryLeaderboardMetric: sortOrder === 0,
   })));
   await LedgerEntry.collection.insertMany(users.flatMap((userId, index) =>
     challenges.slice(0, 11).map((challenge, week) => ({
@@ -62,7 +64,7 @@ test("dashboard query count stays bounded for a large classroom", async (t) => {
     ...scope, userId, challengeId: challenges[11]._id, studentSubmittedAt: new Date(),
   })));
 
-  async function measure() {
+  async function measure(viewer) {
     const queries = [];
     const previousDebug = mongoose.get("debug");
     mongoose.set("debug", (collection, operation) => {
@@ -72,9 +74,11 @@ test("dashboard query count stays bounded for a large classroom", async (t) => {
     });
     try {
       const start = performance.now();
-      const dashboard = await Classroom.getDashboard(classroomId, organization);
+      const dashboard = viewer
+        ? await Classroom.getStudentDashboard(classroomId, organization, viewer)
+        : await Classroom.getDashboard(classroomId, organization);
       const elapsed = performance.now() - start;
-      t.diagnostic(`${dashboard.submissionsCompleted} submissions: ${queries.length} database operations, ${elapsed.toFixed(0)} ms`);
+      t.diagnostic(`${viewer ? "Student" : "Teacher"} dashboard: ${queries.length} database operations, ${elapsed.toFixed(0)} ms`);
       return { dashboard, queries };
     } finally {
       mongoose.set("debug", previousDebug);
@@ -104,4 +108,32 @@ test("dashboard query count stays bounded for a large classroom", async (t) => {
   assert.equal(full.queries.length, first.queries.length);
   assert.equal(full.queries.filter((query) => query === "ledgerentries.aggregate").length, 3);
   assert.ok(full.queries.filter((q) => q === "decisions.find").length <= 1);
+
+  const student = await measure(users[282]);
+  assert.ok(student.queries.length < 30);
+  assert.equal(student.queries.filter((q) => q === "ledgerentries.aggregate").length, 3);
+  const [sales, profit, cash] = student.dashboard.leaderboards;
+  assert.equal(sales.entries.length, 5);
+  assert.equal(sales.entries[4].isTied, true);
+  assert.deepEqual(sales.ownEntry, {
+    profileName: "Shop 282", rank: 5, isTied: true, isSelf: true, metricTotal: 2830,
+  });
+  assert.equal(profit.entries[0].metricTotal, 290.5);
+  assert.equal(cash.entries[0].metricTotal, 295);
+  assert.equal(cash.entries[4].isSelf, true);
+  assert.equal(cash.ownEntry, null);
+  assert.doesNotMatch(JSON.stringify(student.dashboard.leaderboards), /userId|studentId|profileId|_id/);
+
+  const last = await measure(users[0]);
+  assert.equal(last.queries.length, student.queries.length);
+  assert.equal(last.dashboard.leaderboards[0].ownEntry.rank, 287);
+  assert.equal(last.dashboard.leaderboards[0].ownEntry.metricTotal, 10);
+
+  await Challenge.updateMany({ classroomId }, { $set: { isFeedbackReleased: false } });
+  const withdrawn = await measure(users[0]);
+  assert.equal(withdrawn.dashboard.leaderboards.length, 3);
+  assert.ok(withdrawn.dashboard.leaderboards.every(({ entries, ownEntry }) =>
+    entries.length === 0 && ownEntry === null
+  ));
+  assert.ok(!withdrawn.queries.includes("ledgerentries.aggregate"));
 });

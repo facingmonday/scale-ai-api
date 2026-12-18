@@ -19,6 +19,11 @@ const { requireAuth, checkRole } = require("../../middleware/auth");
  *   post:
  *     summary: Create metric definition
  *     description: Define a new system output metric. Requires org:admin role.
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/MetricDefinition'
  *     tags:
  *       - Metric Definitions
  *     security:
@@ -40,6 +45,11 @@ router.post(
  *   put:
  *     summary: Update metric definition
  *     description: Modify metric definition details by key. Requires org:admin role.
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             $ref: '#/components/schemas/MetricDefinition'
  *     tags:
  *       - Metric Definitions
  *     security:
@@ -47,6 +57,11 @@ router.post(
  *     parameters:
  *       - name: key
  *         in: path
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - name: classroomId
+ *         in: query
  *         required: true
  *         schema:
  *           type: string

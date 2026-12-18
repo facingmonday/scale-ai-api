@@ -37,6 +37,22 @@ export interface LeaderboardCategory {
   entries: LeaderboardEntry[];
 }
 
+export interface StudentLeaderboardEntry {
+  profileName: string;
+  metricTotal: number;
+  rank: number;
+  isTied: boolean;
+  isSelf: boolean;
+}
+
+export interface StudentLeaderboardCategory {
+  metric: LeaderboardMetric;
+  direction: "asc" | "desc";
+  entries: StudentLeaderboardEntry[];
+  /** Only populated when the viewer is ranked outside the five displayed rows. */
+  ownEntry: StudentLeaderboardEntry | null;
+}
+
 export interface AdminDashboardResponse extends DashboardBase {
   isActive: boolean;
   students: number;
@@ -67,6 +83,7 @@ export interface StudentDashboardResponse extends DashboardBase {
   recentResults: StudentDashboardResult[];
   completedChallengeCount: number;
   classStatistics: StudentClassStatistics | null;
+  leaderboards: StudentLeaderboardCategory[];
 }
 
 export interface StudentDashboardResult {

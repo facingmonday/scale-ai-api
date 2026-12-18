@@ -1,4 +1,17 @@
-import type { MetricDefinition } from "../types/metric";
+import type { MetricAggregation, MetricDefinition } from "../types/metric";
+
+export const calculationLabels: Record<MetricAggregation, string> = {
+  sum: "Total",
+  avg: "Average",
+  last: "Latest value",
+  max: "Maximum",
+  min: "Minimum",
+  none: "None",
+};
+
+export function rankingLabel(direction: "asc" | "desc") {
+  return direction === "asc" ? "Lowest value wins" : "Highest value wins";
+}
 
 /**
  * Format a metric value for display based on the metric's format.
@@ -70,7 +83,7 @@ export function sortMetricDefinitions<T extends Pick<MetricDefinition, "sortOrde
  */
 export function filterMetricsForDisplay<T extends Pick<MetricDefinition, "displayIn" | "isActive">>(
   defs: T[],
-  location: "table" | "kpi" | "chart" | "leaderboard" | "detail"
+  location: keyof MetricDefinition["displayIn"]
 ): T[] {
   return defs.filter((d) => d.isActive !== false && d.displayIn?.[location]);
 }

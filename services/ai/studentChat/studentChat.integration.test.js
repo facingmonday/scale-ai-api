@@ -168,7 +168,7 @@ beforeEach(async () => {
     isPrimaryLeaderboardMetric: true,
     leaderboardSortDirection: "asc",
     aggregation: "sum",
-    displayIn: { leaderboard: true },
+    displayIn: { leaderboard: true, studentLeaderboard: true },
   });
   for (const name of ["completed", "held"]) {
     const decisionId = oid();
@@ -398,6 +398,7 @@ test("classroom context matches the existing student dashboard and never returns
     f.scope.organization,
     f.scope.userId,
   );
+  assert.ok(dashboard.leaderboards[0].entries.some((entry) => entry.profileName === "PRIVATE_PEER_SHOP"));
   const result = await createTools(f.scope).execute(
     "get_classroom_context",
     {},

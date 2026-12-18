@@ -8,6 +8,7 @@ import type {
 import type { LedgerEntry } from "../../types/ledger";
 import type { MetricDefinition } from "../../types/metric";
 import MetricsKpiRow from "../Metrics/MetricsKpiRow";
+import LeaderboardSnapshot from "./LeaderboardSnapshot";
 import {
   filterMetricsForDisplay,
   formatMetricValue,
@@ -211,6 +212,8 @@ const StudentDashboardInsights: React.FC<StudentDashboardInsightsProps> = ({
           />
         </section>
       )}
+
+      <LeaderboardSnapshot variant="student" dashboard={dashboard} />
 
       {latestResult && latestEntry && (
         <section className="card">

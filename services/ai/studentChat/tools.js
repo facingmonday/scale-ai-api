@@ -387,6 +387,7 @@ function createTools(scope) {
         scope.classroomId,
         scope.organization,
         scope.userId,
+        { includeLeaderboards: false },
       );
       const { snapshot } = await visibleRecords(scope);
       const stats = dashboard.classStatistics;

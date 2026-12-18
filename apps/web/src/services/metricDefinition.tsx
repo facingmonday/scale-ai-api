@@ -11,8 +11,7 @@ async function create(
   data: CreateMetricDefinitionRequest
 ) {
   const url = new URL(`${API_HOST}/${API_VERSION}/admin/metrics`);
-  url.searchParams.append("classroomId", classroomId);
-  const response = await axios.post(url.toString(), data, {
+  const response = await axios.post(url.toString(), { ...data, classroomId }, {
     headers: await TokenHandler.getHeaders(),
   });
   return response.data;

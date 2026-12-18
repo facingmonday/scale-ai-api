@@ -804,7 +804,6 @@ const Dashboard: React.FC = () => {
         </div>
         <div className="container">
           <LeaderboardSnapshot
-            challengeId={activeScenarioId}
             variant="teacher"
             dashboard={dashboard}
           />

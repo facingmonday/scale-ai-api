@@ -17,6 +17,7 @@ export interface MetricDisplayIn {
   kpi: boolean;
   chart: boolean;
   leaderboard: boolean;
+  studentLeaderboard?: boolean;
   detail: boolean;
 }
 
