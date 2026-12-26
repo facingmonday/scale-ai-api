@@ -58,10 +58,6 @@ const Settings: React.FC = () => {
     );
   }
 
-  if (tab === "billing") {
-    return <Navigate to="/settings" replace />;
-  }
-
   return (
     <BasicLayout>
       <div className="page">

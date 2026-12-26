@@ -317,6 +317,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       window.location.pathname !== "/classrooms/new" &&
       window.location.pathname !== "/join" &&
       window.location.pathname !== "/join-organization" &&
+      !(userRole === "org:admin" && window.location.pathname === "/settings") &&
       !hasJoinParams &&
       window.location.pathname !== "/profile"
     ) {
