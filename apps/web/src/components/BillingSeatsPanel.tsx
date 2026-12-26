@@ -1,10 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import licensingService from "@/services/licensing";
 import type {
   BillingSummary,
   OrgSeatReservation,
-  SeatPool,
 } from "@/types/licensing";
 
 const PLAN_LABELS: Record<string, string> = {
@@ -33,7 +32,8 @@ function getReserveErrorMessage(error: unknown): string {
 const BillingSeatsPanel: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [summary, setSummary] = useState<BillingSummary | null>(null);
-  const [seatPools, setSeatPools] = useState<SeatPool[]>([]);
+  const seatPools = summary?.seatPools ?? [];
+  const latestLoad = useRef(0);
   const [reservations, setReservations] = useState<OrgSeatReservation[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,22 +46,24 @@ const BillingSeatsPanel: React.FC = () => {
   const [revokingId, setRevokingId] = useState<string | null>(null);
 
   const load = async () => {
+    // A pre-payment request can finish after the receipt-triggered refresh.
+    const request = ++latestLoad.current;
     setIsLoading(true);
     setError(null);
     try {
-      const [summaryData, poolsData, reservationsData] = await Promise.all([
+      const [summaryData, reservationsData] = await Promise.all([
         licensingService.getSummary(),
-        licensingService.getSeatPools(),
         licensingService.getSeatReservations(),
       ]);
+      if (request !== latestLoad.current) return;
       setSummary(summaryData);
-      setSeatPools(poolsData);
       setReservations(reservationsData);
     } catch (e) {
+      if (request !== latestLoad.current) return;
       console.error("Failed to load billing summary:", e);
       setError("Failed to load billing and seat information.");
     } finally {
-      setIsLoading(false);
+      if (request === latestLoad.current) setIsLoading(false);
     }
   };
 
@@ -133,6 +135,10 @@ const BillingSeatsPanel: React.FC = () => {
     orgSummary?.remainingSeats ??
     Math.max(totalOrgSeats - claimedOrgSeats - reservedUnclaimed, 0);
   const stripePaidSeats = summary?.stripePaidSeats ?? 0;
+  const activeEnrollments = summary?.classroomUsage?.reduce(
+    (total, classroom) => total + classroom.claimedSeats,
+    0,
+  ) ?? 0;
   const orgSeatsPercent =
     totalOrgSeats > 0
       ? Math.min((claimedOrgSeats / totalOrgSeats) * 100, 100)
@@ -235,7 +241,7 @@ const BillingSeatsPanel: React.FC = () => {
             </p>
           </div>
           <p className="text-xs text-text-muted mt-4">
-            Students who paid individually when org seats were unavailable.
+            Includes active and held student passes.
           </p>
         </div>
 
@@ -245,7 +251,7 @@ const BillingSeatsPanel: React.FC = () => {
               Total Active Enrollments
             </p>
             <p className="text-3xl font-bold text-text-primary mt-1">
-              {isLoading ? "..." : claimedOrgSeats + stripePaidSeats}
+              {isLoading ? "..." : activeEnrollments}
             </p>
           </div>
           <p className="text-xs text-text-muted mt-4">
@@ -327,7 +333,9 @@ const BillingSeatsPanel: React.FC = () => {
                       {pool.usedSeats} / {pool.totalSeats ?? 0}
                     </td>
                     <td className="py-3.5 pl-4 text-right font-semibold text-text-primary font-mono">
-                      {pool.remainingSeats ?? 0}
+                      {pool.status === "active" || pool.status === "manual"
+                        ? floatingAvailable
+                        : 0}
                     </td>
                   </tr>
                 ))}

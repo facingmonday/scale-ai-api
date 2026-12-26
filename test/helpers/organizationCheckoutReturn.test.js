@@ -22,7 +22,13 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 require("esbuild-register/dist/node").register({ jsx: "automatic" });
 const h = require("react").createElement;
 const { BrowserRouter, Routes, Route } = require("react-router-dom");
-const { render, screen, cleanup, waitFor } = require("@testing-library/react");
+const {
+  render,
+  screen,
+  cleanup,
+  waitFor,
+  act,
+} = require("@testing-library/react");
 
 const organization = { id: "org_test" };
 const membership = { organization, role: "org:admin" };
@@ -47,8 +53,7 @@ const mocks = new Map([
   [
     "@/services/licensing",
     {
-      getSummary: async () => ({}),
-      getSeatPools: async () => [],
+      getSummary: async () => ({ seatPools: [], classroomUsage: [] }),
       getSeatReservations: async () => [],
       getOrgCheckoutStatus: async (id) => {
         requests.push(id);
@@ -120,4 +125,38 @@ test("a failed delayed payment reports that no seats were added", async () => {
   await screen.findByText(/Payment did not complete/);
   assert.equal(screen.queryByText(/Payment received/), null);
   assert.deepEqual(requests, ["cs_test_org"]);
+});
+
+test("a late initial response cannot overwrite paid seats or count held passes as enrollments", async (t) => {
+  const service = mocks.get("@/services/licensing");
+  const initial = Promise.withResolvers();
+  const getSummary = t.mock.method(service, "getSummary", async () => ({
+    seatPools: [
+      {
+        _id: "pool",
+        planKey: "org_seats",
+        status: "active",
+        totalSeats: 5,
+        usedSeats: 0,
+      },
+    ],
+    orgSeatSummary: {
+      totalSeats: 5,
+      usedSeats: 0,
+      reservedUnclaimed: 1,
+      floatingAvailable: 4,
+    },
+    stripePaidSeats: 2,
+    classroomUsage: [{ claimedSeats: 1 }],
+  }));
+  getSummary.mock.mockImplementationOnce(() => initial.promise);
+  openReturn("org:admin", "completed");
+  await screen.findByRole("row", { name: "Organization Seats active 0 / 5 4" });
+  await act(async () => {
+    initial.resolve({ seatPools: [], classroomUsage: [] });
+  });
+  assert.ok(screen.getByText("1 reserved · 4 floating · 0 used"));
+  assert.ok(screen.getByText("1"));
+  assert.ok(screen.getByText("2"));
+  assert.ok(screen.getByRole("cell", { name: "4" }));
 });
