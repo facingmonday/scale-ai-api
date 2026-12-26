@@ -180,6 +180,8 @@ exports.submitWeeklyDecisions = async function (req, res) {
       data: decision,
     });
   } catch (error) {
+    if (error.statusCode)
+      return res.status(error.statusCode).json({ error: error.message, code: error.code });
     console.error("Error creating decision:", error);
     if (
       error.message === "Decision already exists for this challenge" ||
@@ -280,6 +282,8 @@ exports.updateWeeklyDecisions = async function (req, res) {
       data: decision,
     });
   } catch (error) {
+    if (error.statusCode)
+      return res.status(error.statusCode).json({ error: error.message, code: error.code });
     console.error("Error updating challenge decisions:", error);
     if (error.message === "Challenge not found") {
       return res.status(404).json({ error: error.message });
@@ -424,7 +428,7 @@ exports.getStudentSubmissions = async function (req, res) {
 
     const [classrooms, challenges] = await Promise.all([
       uniqueClassIds.length > 0
-        ? Classroom.find({ _id: { $in: uniqueClassIds } }).select("_id name")
+        ? Classroom.find({ _id: { $in: uniqueClassIds }, ...(req.organization?._id ? {organization:req.organization._id} : {}) }).select("_id name closesAt closedAccess")
         : [],
       uniqueScenarioIds.length > 0
         ? Challenge.find({ _id: { $in: uniqueScenarioIds } }).select(
@@ -444,6 +448,10 @@ exports.getStudentSubmissions = async function (req, res) {
     };
 
     const data = decisions
+      .filter(d => {
+        const room = classroomById.get(String(d.classroomId));
+        return room && !require("../classroom/lifecycle").hidden(room);
+      })
       .map((decision) => {
         const classroom = decision?.classroomId
           ? classroomById.get(decision.classroomId.toString())

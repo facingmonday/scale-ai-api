@@ -37,14 +37,78 @@ these grants. Public metadata and user metadata cannot grant seats.
   Database failures fail the webhook so Clerk can retry.
 
 Verify the updated total under **Settings → Billing**. Reservations, enrollment,
-and returning seats on student removal use the existing pool. Existing paid
-options and classroom limits are unchanged.
+and returning seats on student removal use the existing pool. Classroom
+allocations are tracked separately.
 
 Preview a sync without credits, identity writes, collection creation, or indexing:
 
 ```bash
 npm run sync:clerk -- --dry-run --only-org=org_example
 ```
+
+## Classroom allowances and grants
+
+The first reservation or grant initializes the organization's balance using
+`FREE_TEACHER_CLASSROOM_LIMIT` (default 3). Set the starting limit before
+launch. Editing that variable later does not change initialized balances.
+Existing classrooms without `allocationManaged` are grandfathered. They retain
+their seats and do not consume the starting allowance. Their enrollment window
+begins with the first live challenge opened after rollout. Historical challenges
+are not backdated.
+
+Creation reserves one classroom. The first live opening records the enrollment
+deadline and moves the reservation to used in the same transaction as publication.
+Only deletion before that opening releases a reservation. Preserve the
+`classroomallowances` collection across semesters and deployments. It includes
+usage for deleted classrooms. Do not rebuild totals from surviving classrooms.
+
+For an approved request, merge a separate grant into the organization's
+**private metadata** in Clerk. Give each request its own stable reference and
+a reason. Keep existing seat metadata intact.
+
+```json
+{
+  "classroomGrant": {
+    "id": "request-4421",
+    "quantity": 2,
+    "reason": "Two additional spring sections"
+  }
+}
+```
+
+The verified organization webhook or backend sync applies the positive integer
+quantity once per organization and ID. It records the reason, timestamp and
+processing identity. Verify **Available** under Classrooms before replacing the
+metadata with another request. Replays add nothing. Removing metadata does
+not reverse the grant. Reusing a reference with a different quantity logs a
+conflict. Neither operation changes student seats.
+
+## Classroom closure rollout
+
+1. Use the transaction-capable database described below. Drain old classroom,
+   challenge, email and checkout writers before switching versions. Replace all
+   API and worker instances together. Confirm the app uses the same classroom
+   time zone for scheduling and displaying deadlines.
+2. On a staging copy, run `node scripts/protect-vault.js` with the intended
+   MongoDB and Spaces configuration. This inventories references and checks
+   object permissions without changing them. A nonzero exit indicates public
+   objects, unresolved storage references, external reports or lookup failures.
+   Review the reported file IDs and every independent classroom or organization
+   copy. Resolve missing keys and external report access with the provider.
+3. Release the authenticated Vault download path and web client together. With
+   the intended bucket verified, run `node scripts/protect-vault.js --apply`
+   to make the matching organization Vault objects private. Each shared key is
+   processed once. Rerun the inventory. The script cannot change third-party
+   export links, bucket policies, cached objects or copies already downloaded.
+4. Before enabling closure for learners, check the origin and CDN from a signed-out
+   browser, purge any public cache entries and verify an old bookmark fails.
+   Confirm an enrolled learner can use the new Vault download in read-only mode
+   and loses access when access is turned off. Verify copies shared with another
+   authorized class are still accessible there. Repeat on the target environment.
+5. Verify one test grant, one scheduled opening and a delayed payment confirmation.
+   Check signed checkout events for completed and asynchronous payments. A
+   checkout after the grace period is held as a reusable pass for the purchaser.
+   A browser return beyond the grace period waits for the signed event timestamp.
 
 ## Rollout preflight
 

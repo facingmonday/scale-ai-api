@@ -11,6 +11,7 @@ import React, {
 import BasicLayout from "@/components/Layouts/BasicLayout.tsx";
 import { useAuth } from "@/context/AuthContext";
 import { useGlobalContext } from "@/context/GlobalContext";
+import { Allowance, ClassroomStatus } from "@/components/ClassroomStatus";
 import classroomService from "@/services/classroom";
 import challengeService from "@/services/challenge";
 import enrollmentService from "@/services/enrollment";
@@ -441,7 +442,7 @@ const Dashboard: React.FC = () => {
               </div>
             </div>
 
-            {capacity?.allowed === false && <p role="status" className="mb-4 text-sm">Your organization has {capacity.activeClassrooms} active classrooms and a limit of {capacity.limit}. Contact support to add another classroom. Student seats are counted separately.</p>}
+            <Allowance capacity={capacity} />
             {/* Error banner */}
             {multiClassError && (
               <div className="alert alert-error mb-6">
@@ -459,7 +460,7 @@ const Dashboard: React.FC = () => {
                 <div className="flex items-center justify-between border-b border-ui-border pb-4 mb-4">
                   <h2 className="heading-lg font-bold">My Classrooms</h2>
                   <span className="badge bg-brand-teal/10 text-brand-teal px-2.5 py-0.5 text-xs font-semibold rounded-full">
-                    {myClassrooms.length} Active
+                    {myClassrooms.length} Total
                   </span>
                 </div>
 
@@ -502,11 +503,7 @@ const Dashboard: React.FC = () => {
                               <h3 className="text-lg font-bold text-text-primary group-hover:text-brand-teal transition-colors">
                                 {cls.name}
                               </h3>
-                              {cls.isActive ? (
-                                <span className="badge badge-success px-2 py-0.5 text-xs rounded-full">Active</span>
-                              ) : (
-                                <span className="badge bg-ui-muted text-text-secondary px-2 py-0.5 text-xs rounded-full">Inactive</span>
-                              )}
+                              <ClassroomStatus room={cls} teacher />
                             </div>
                             {cls.description && (
                               <p className="text-sm text-text-muted line-clamp-1">{cls.description}</p>
@@ -518,11 +515,11 @@ const Dashboard: React.FC = () => {
                                 <i className="pi pi-users text-brand-teal" />
                                 <strong>{studentCount}</strong> students
                               </span>
-                              <span className="flex items-center gap-1.5 bg-ui-surface-hover px-2.5 py-1 rounded-md">
+                              {cls.lifecycle?.status!=="closed" && <span className="flex items-center gap-1.5 bg-ui-surface-hover px-2.5 py-1 rounded-md">
                                 <i className="pi pi-play text-brand-blue" />
                                 {db?.activeScenario && <DueDate challenge={db.activeScenario} zone={cls.automationSettings?.timezone} />}
                                 Active Challenge: <strong className="text-text-primary">{activeScenarioTitle}</strong>
-                              </span>
+                              </span>}
                               {pendingApprovals > 0 && (
                                 <span className="flex items-center gap-1.5 bg-amber-500/10 text-amber-500 border border-amber-500/20 px-2.5 py-1 rounded-md font-medium">
                                   <i className="pi pi-exclamation-triangle" />
@@ -533,6 +530,8 @@ const Dashboard: React.FC = () => {
                           </div>
 
                           <div className="flex items-center gap-2 self-end md:self-center">
+                            <button
+                              className="btn-outline text-sm" onClick={()=>navigate("/classroom/"+cls._id+"?tab=closure")}>Manage closure</button>
                             <button
                               onClick={() => void handleClassroomSelect(cls)}
                               className="btn-teal py-1.5 px-4 text-sm font-medium whitespace-nowrap"
@@ -561,7 +560,7 @@ const Dashboard: React.FC = () => {
                         className="border border-ui-border/60 rounded-xl p-4 bg-ui-surface/50 flex items-center justify-between gap-4"
                       >
                         <div>
-                          <h3 className="font-semibold text-text-primary">{cls.name}</h3>
+                          <h3 className="font-semibold text-text-primary">{cls.name}</h3><ClassroomStatus room={cls} teacher />
                           {cls.description && (
                             <p className="text-xs text-text-muted line-clamp-1">{cls.description}</p>
                           )}
@@ -595,9 +594,9 @@ const Dashboard: React.FC = () => {
                 {/* Classroom limit */}
                 <div className="space-y-1 pt-2">
                   <div className="flex justify-between text-sm">
-                    <span className="text-text-muted">Active classrooms in organization</span>
+                    <span className="text-text-muted">Reserved and used classrooms</span>
                     <span className="font-bold text-text-primary">
-                      {capacity ? `${capacity.activeClassrooms} / ${capacity.limit}` : "—"}
+                      {capacity ? `${(capacity.used + capacity.reserved)} / ${capacity.limit}` : "—"}
                     </span>
                   </div>
                   <div className="w-full bg-ui-border rounded-full h-2 overflow-hidden mt-1">
@@ -605,7 +604,7 @@ const Dashboard: React.FC = () => {
                       className="bg-brand-teal h-full rounded-full transition-all duration-500"
                       style={{
                         width: `${Math.min(
-                          capacity ? (capacity.activeClassrooms / Math.max(capacity.limit, 1)) * 100 : 0,
+                          capacity ? ((capacity.used + capacity.reserved) / Math.max(capacity.limit, 1)) * 100 : 0,
                           100
                         )}%`,
                       }}
@@ -657,7 +656,7 @@ const Dashboard: React.FC = () => {
                     Workspace Management
                   </h4>
                   <p className="text-text-muted text-xs leading-relaxed">
-                    For a higher classroom limit, contact support. Manage student seats on the <a href="/settings" className="text-brand-blue hover:underline font-semibold">Billing Settings</a> page.
+                    <a className="underline" href="https://scalelxp.com/contact">Contact SCALE</a> for more classrooms. Manage student seats on the <a href="/settings" className="text-brand-blue hover:underline font-semibold">Billing Settings</a> page.
                   </p>
                 </div>
               </div>
@@ -678,6 +677,7 @@ const Dashboard: React.FC = () => {
         <div className="container">
           <div className="mb-4">
             <button className="btn-outline mb-3" onClick={()=>navigate("/classroom/"+activeClassroom._id+"?tab=setup")}>Semester Setup</button>
+            <button className="btn-outline mb-3 ml-2" onClick={()=>navigate("/classroom/"+activeClassroom._id+"?tab=closure")}>Enrollment &amp; Closure</button>
             <ClassroomReadinessPanel
               classroomId={activeClassroom._id}
               challengeId={activeScenarioId}

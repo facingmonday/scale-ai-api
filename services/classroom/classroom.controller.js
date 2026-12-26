@@ -53,7 +53,10 @@ exports.createClass = async function (req, res) {
       templateToApply.validateEconomics();
     // Create classroom
     const newClassroom = new Classroom({
-      startingCapital, operatingDefaults, cashRule,
+      startingCapital,
+      operatingDefaults,
+      cashRule,
+      enrollmentDays: req.body.enrollmentDays,
       prompts: prompts?.length ? prompts : ClassroomTemplate.getDefaultClassroomPrompts(),
       name,
       description: description || "",
@@ -71,7 +74,7 @@ exports.createClass = async function (req, res) {
       updatedBy: clerkUserId,
     });
 
-    await newClassroom.save();
+    await newClassroom.saveWithReservation();
 
     // Auto-enroll creator as admin enrollment using Enrollment model
     await Enrollment.enrollUser(
@@ -217,9 +220,37 @@ exports.getStudentDashboard = async function (req, res) {
 };
 
 /**
- * Update a classroom
- * PUT /api/admin/class/:classroomId
+ * Read or manage the classroom cutoff without changing ordinary class settings.
  */
+exports.lifecycle = async function (req, res) {
+  try {
+    const room = await Classroom.validateAdminAccess(
+      req.params.classroomId,
+      req.clerkUser.id,
+      req.organization._id,
+    );
+    const lifecycle = require("./lifecycle");
+    const data =
+      req.method === "GET"
+        ? lifecycle.state(room)
+        : await lifecycle.change(room, req.body, req.clerkUser.id);
+    return res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (err) {
+    const status =
+      err.statusCode ||
+      (err.message === "Class not found"
+        ? 404
+        : err.message.includes("Insufficient permissions")
+          ? 403
+          : err.name === "CastError"
+            ? 400
+            : 500);
+    return res
+      .status(status)
+      .json({ error: err.message, code: err.code, details: err.details });
+  }
+};
+
 exports.updateClass = async function (req, res) {
   try {
     const { classroomId } = req.params;
@@ -287,6 +318,12 @@ exports.updateClass = async function (req, res) {
       classroom.allowAnonymousJoin = !!allowAnonymousJoin;
     }
     if (automationSettings !== undefined) {
+      if (
+        automationSettings?.timezone &&
+        !require("luxon").DateTime.now().setZone(automationSettings.timezone).isValid
+      ) {
+        return res.status(400).json({ error: "Choose a valid classroom time zone." });
+      }
       classroom.automationSettings = automationSettings;
     }
 
@@ -374,9 +411,36 @@ exports.getAllClassrooms = async function (req, res) {
       select: "firstName lastName",
     });
 
+    const admin = req.user.getOrganizationMembership?.(req.organization)?.role === "org:admin";
+    const { list } = require("./learnerAccess");
+    const rooms = list(classrooms, admin);
+    if (!admin) {
+      const enrollment = require("../licensing/enrollmentWindow");
+      const email = req.clerkUser?.emailAddresses?.find(
+        (e) => e.id === req.clerkUser.primaryEmailAddressId,
+      )?.emailAddress;
+      const expiredIds = rooms.filter((r) => enrollment.expired(r)).map((r) => r._id);
+      if (email && expiredIds.length) {
+        const seats = await require("../licensing/rosterSeat.model")
+          .find({
+            classroomId: { $in: expiredIds },
+            organization: req.organization._id,
+            email: email.toLowerCase(),
+            status: "reserved",
+          })
+          .select("classroomId createdDate")
+          .lean();
+        for (const room of rooms)
+          room.canClaimReservation = seats.some(
+            (s) =>
+              String(s.classroomId) === String(room._id) &&
+              s.createdDate < room.enrollmentEndsAt,
+          );
+      }
+    }
     res.json({
       success: true,
-      data: classrooms,
+      data: admin ? rooms : rooms.filter((r) => r.lifecycle.status !== "closed"),
     });
   } catch (error) {
     console.error("Error getting all classrooms:", error);
@@ -534,6 +598,7 @@ exports.inviteStudent = async function (req, res) {
       organizationId,
     );
 
+    await require("../licensing/enrollmentWindow").check(classDoc, { email });
     // Generate join link for the canonical auth/join flow.
     const baseUrl = process.env.SCALE_APP_HOST || "http://localhost:5173";
     const joinLink = `${baseUrl}/?orgId=${encodeURIComponent(
@@ -594,6 +659,8 @@ exports.inviteStudent = async function (req, res) {
       });
     }
   } catch (error) {
+    if (error.statusCode)
+      return res.status(error.statusCode).json({ code: error.code, error: error.message });
     console.error("Error inviting student:", error);
     if (error.message === "Class not found") {
       return res.status(404).json({ error: error.message });

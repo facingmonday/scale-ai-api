@@ -55,6 +55,7 @@ async function assertStudent(scope) {
   const filter = filterOf(scope);
   const [classroom, enrollment, member] = await Promise.all([
     Classroom.exists({
+      $nor: [{ closedAccess: "none", closesAt: { $lte: new Date() } }],
       _id: filter.classroomId,
       organization: filter.organization,
     }),

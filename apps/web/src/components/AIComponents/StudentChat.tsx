@@ -4,7 +4,12 @@ import AssistantChatPanel from "./AssistantChatPanel";
 
 export default function StudentChat() {
   const { activeClassroom, organization, user } = useAuth();
-  if (activeClassroom?.role !== "member" || !user?.id || !organization?.id)
+  if (
+    activeClassroom?.lifecycle?.status === "closed" ||
+    activeClassroom?.role !== "member" ||
+    !user?.id ||
+    !organization?.id
+  )
     return null;
   return (
     <AssistantChatPanel

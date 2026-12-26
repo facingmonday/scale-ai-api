@@ -30,7 +30,9 @@ STRIPE_PUBLISHABLE_KEY=pk_test_...
 2. Add a webhook endpoint pointing to your webhooks service:
    - Production: `https://<webhooks-host>/v1/webhooks/stripe`
    - Local: use Stripe CLI (below)
-3. Subscribe to `checkout.session.completed`.
+3. Subscribe to `checkout.session.completed`, `checkout.session.async_payment_succeeded`
+   and `checkout.session.async_payment_failed`. Only paid sessions grant access.
+   A delayed failure records the failed payment without creating seats.
 4. Copy the signing secret into `STRIPE_WEBHOOK_SECRET`.
 
 ## Local development with Stripe CLI

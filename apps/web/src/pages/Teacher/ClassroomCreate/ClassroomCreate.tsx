@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { useGlobalContext } from "@/context/GlobalContext";
+import { Allowance } from "@/components/ClassroomStatus";
 import classroomService from "@/services/classroom";
 import classroomTemplatesService from "@/services/classroomTemplates";
 import type { ClassroomTemplate } from "@/types/classroomTemplate";
@@ -37,6 +38,7 @@ const ClassroomCreate: React.FC = () => {
   const navigate = useNavigate();
   const globalContext = useGlobalContext();
 
+  const [enrollmentDays, setEnrollmentDays] = useState("14");
   const [currentStep, setCurrentStep] = useState(1);
   const [newClassroomName, setNewClassroomName] = useState("");
   const [newClassroomDescription, setNewClassroomDescription] = useState("");
@@ -99,9 +101,14 @@ const ClassroomCreate: React.FC = () => {
   const isStepValid = useMemo(() => {
     if (currentStep === 1) return true; // Templates are optional
     if (currentStep === 2) return newClassroomName.trim().length > 0;
-    if (currentStep === 3) return true; // Defaults are valid
+    if (currentStep === 3)
+      return (
+        Number.isInteger(Number(enrollmentDays)) &&
+        Number(enrollmentDays) >= 1 &&
+        Number(enrollmentDays) <= 30
+      );
     return true;
-  }, [currentStep, newClassroomName]);
+  }, [currentStep, newClassroomName, enrollmentDays]);
 
   const handleCreateClassroom = async () => {
     if (!newClassroomName.trim()) {
@@ -115,6 +122,7 @@ const ClassroomCreate: React.FC = () => {
 
     try {
       const response = await classroomService.create({
+        enrollmentDays:Number(enrollmentDays),
         name: newClassroomName.trim(),
         description: newClassroomDescription.trim() || undefined,
         templateId: selectedTemplateId || undefined,
@@ -151,11 +159,17 @@ const ClassroomCreate: React.FC = () => {
 
   const capacity = billing?.classroomCapacity;
   if (capacity?.allowed === false) {
-    return <BasicLayout><main className="container py-10">
-      <h1 className="heading-xl">Classroom limit reached</h1>
-      <p className="my-4">Your organization has {capacity.activeClassrooms} active classrooms and a limit of {capacity.limit}. Contact support to add another classroom. Student seats are counted separately.</p>
-      <button className="btn-outline" onClick={()=>navigate("/")}>Back to Classrooms</button>
-    </main></BasicLayout>;
+    return (
+      <BasicLayout>
+        <main className="container py-10">
+          <h1 className="heading-xl">Classroom limit reached</h1>
+          <Allowance capacity={capacity} />
+          <button className="btn-outline" onClick={() => navigate("/")}>
+            Back to Classrooms
+          </button>
+        </main>
+      </BasicLayout>
+    );
   }
 
   return (
@@ -421,6 +435,10 @@ const ClassroomCreate: React.FC = () => {
                     modify billing and invitation methods later in classroom
                     settings.
                   </p>
+                  <label className="block font-semibold mt-4">Enrollment days after the first live challenge
+                    <input className="input block mt-1" type="number" min={1} max={30} value={enrollmentDays} onChange={e=>setEnrollmentDays(e.target.value)} />
+                  </label>
+                  <p className="text-sm text-text-muted">Choose 1 to 30 days. You can change this until the first challenge opens.</p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -517,6 +535,7 @@ const ClassroomCreate: React.FC = () => {
             )}
 
             {/* STEP 4: REVIEW & CONFIRM */}
+            {currentStep === 4 && <div className="card mb-4 text-sm"><Allowance capacity={capacity}/>Creating this classroom reserves one allocation. The first live challenge uses it permanently. Enrollment ends {enrollmentDays} days after opening.</div>}
             {currentStep === 4 && (
               <div className="space-y-6">
                 <div>

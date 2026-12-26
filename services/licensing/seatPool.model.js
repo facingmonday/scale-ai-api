@@ -266,6 +266,21 @@ seatPoolSchema.statics.getBillingSummary = async function ({
     };
   }
 
+  if (
+    user?.getOrganizationMembership &&
+    user.getOrganizationMembership(organization)?.role !== "org:admin"
+  ) {
+    const userClaims = await SeatClaim.find({
+      organization: organization._id,
+      userId: user._id,
+      status: { $in: ["active", "held"] },
+    })
+      .select("classroomId userId seatPoolId source status")
+      .lean();
+    const orgSeatSummary = await this.getOrgSeatPoolSummary(organization._id);
+    return { seatPools: [], classroomUsage: [], userClaims, orgSeatSummary };
+  }
+
   const [seatPools, claims, classrooms, orgSeatSummary, classroomCapacity] = await Promise.all([
     this.find({
       organization: organization._id,

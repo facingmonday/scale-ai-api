@@ -24,7 +24,7 @@ const SeatClaim = require("../licensing/seatClaim.model");
 const RosterSeat = require("../licensing/rosterSeat.model");
 
 test("Classroom Model Integration Tests", async (t) => {
-  await setupTestDb();
+  await setupTestDb({ replicaSet: true });
 
   t.after(async () => {
     await teardownTestDb();
@@ -1246,13 +1246,15 @@ test("Classroom Model Integration Tests", async (t) => {
       _id: orgId,
     };
 
-    // Free limit is 3 classrooms (from planCatalog.js)
-    // Create 3 active classrooms in this org
-    await Classroom.create([
-      { name: "C1", organization: orgId, ownership: ownerId, isActive: true, createdBy: "test", updatedBy: "test" },
-      { name: "C2", organization: orgId, ownership: ownerId, isActive: true, createdBy: "test", updatedBy: "test" },
-      { name: "C3", organization: orgId, ownership: ownerId, isActive: true, createdBy: "test", updatedBy: "test" }
-    ]);
+    for (const name of ["C1", "C2", "C3"]) {
+      await new Classroom({
+        name,
+        organization: orgId,
+        ownership: ownerId,
+        createdBy: "test",
+        updatedBy: "test",
+      }).saveWithReservation();
+    }
 
     // Check limit
     const decision = await Classroom.canCreateClassroom({ organization: mockOrg });
@@ -1266,11 +1268,13 @@ test("Classroom Model Integration Tests", async (t) => {
     // requireCanCreateClassroom should throw
     await assert.rejects(
       Classroom.requireCanCreateClassroom({ organization: mockOrg }),
-      /active classroom limit/
+      /No classrooms available/,
     );
 
-    // If one is deactivated, it should allow creation
-    await Classroom.updateOne({ name: "C3" }, { $set: { isActive: false } });
+    // A deactivation isn't a cancellation. Only deleting an unused classroom returns a reservation.
+    const third = await Classroom.findOneAndUpdate({organization:orgId,name:"C3"}, {isActive:false});
+    assert.equal((await capacity()).allowed,false);
+    await Classroom.deleteClassroom(third._id,orgId);
 
     const decision2 = await Classroom.canCreateClassroom({ organization: mockOrg });
     assert.equal(decision2.allowed, true);

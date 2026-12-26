@@ -89,6 +89,47 @@ router.route("/:classroomId/semester-setup")
  */
 router.post("/", requireAuth(), checkRole("org:admin"), controller.createClass);
 
+/**
+ * @openapi
+ * /v1/admin/class/{classroomId}/lifecycle:
+ *   parameters:
+ *     - { in: path, name: classroomId, required: true, schema: { type: string } }
+ *   get:
+ *     summary: Get classroom status, learner access, enrollment deadline and revision
+ *     tags: [Classrooms]
+ *     security: [{ BearerAuth: [] }]
+ *     responses:
+ *       200: { description: Current classroom settings with dates in UTC and the classroom time zone }
+ *       403: { description: Classroom management permission required }
+ *   put:
+ *     summary: Manage closure and enrollment for one classroom
+ *     tags: [Classrooms]
+ *     security: [{ BearerAuth: [] }]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [action]
+ *             properties:
+ *               action: { type: string, enum: [schedule, cancel, close, reopen, access, enrollment] }
+ *               revision: { type: integer, description: Revision from the last read }
+ *               date: { type: string, format: date, description: Closing date in the classroom time zone }
+ *               time: { type: string, description: Optional 24-hour local time. Omit to include the whole day. }
+ *               access: { type: string, enum: [read_only, none] }
+ *               enrollmentDays: { type: integer, minimum: 1, maximum: 30, default: 14 }
+ *               confirm: { type: boolean, description: Confirm conflicts after reviewing affected activities }
+ *     responses:
+ *       200: { description: Updated classroom settings }
+ *       400: { description: Invalid closing time or settings }
+ *       403: { description: Classroom management permission required }
+ *       409: { description: Schedule conflict, invalid transition or stale revision }
+ */
+router.route("/:classroomId/lifecycle")
+  .get(requireAuth(), checkRole("org:admin"), controller.lifecycle)
+  .put(requireAuth(), checkRole("org:admin"), controller.lifecycle);
+
 // Admin maintenance utilities
 /**
  * @openapi

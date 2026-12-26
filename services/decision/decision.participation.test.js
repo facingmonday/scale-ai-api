@@ -10,6 +10,7 @@ const LedgerEntry = require("../ledger/ledger.model");
 // Exercise the real submission method and Mongoose document with only database
 // operations/definition lookups replaced; these tests never connect to a database.
 function submissionFixture(t, method = "DEFAULTS", failure = null) {
+  t.mock.method(require("../classroom/learnerAccess"), "assertParticipation", async () => {});
   const id = () => new mongoose.Types.ObjectId();
   const decision = new Decision({
     classroomId: id(), challengeId: id(), userId: id(), organization: id(),

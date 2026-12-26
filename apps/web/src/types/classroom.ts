@@ -27,7 +27,21 @@ export interface ClassroomAutomationSettings {
 /**
  * Classroom model
  */
+export interface ClassroomLifecycle {
+  status: "open" | "scheduled" | "closed";
+  closesAt: string | null;
+  closedAccess: "read_only" | "none";
+  timezone: string;
+  enrollmentDays: number;
+  enrollmentEndsAt: string | null;
+  firstChallengeOpenedAt: string | null;
+  allocation: "grandfathered" | "reserved" | "used";
+  revision: number;
+}
+
 export interface Classroom extends BaseSchema {
+  lifecycle?: ClassroomLifecycle;
+  canClaimReservation?: boolean;
   startingCapital: number;
   operatingDefaults?: Record<string, number>;
   cashRule?: string;

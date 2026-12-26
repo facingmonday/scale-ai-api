@@ -555,6 +555,7 @@ enrollmentSchema.statics.grantOrgSeatAndEnroll = async function ({
     allowsComplimentaryManualEnrollment,
   } = require("../licensing/joinPolicy");
 
+  await require("../licensing/enrollmentWindow").check(classroom, member);
   const GRANT_SOURCES = ["manual_comp", "teacher_assigned"];
   const grantSource = GRANT_SOURCES.includes(source) ? source : "manual_comp";
 
@@ -703,6 +704,12 @@ enrollmentSchema.statics.ensureJoin = async function ({
     classroom.ownership.toString() === member._id.toString();
   const role = isOrgAdmin || isOwner ? "admin" : "member";
 
+  if (role === "member")
+    await require("../licensing/enrollmentWindow").check(classroom, member, {
+      email: studentEmail,
+      allowReturning: true,
+      allowPayment: true,
+    });
   let rosterStudentId, lmsUsername;
   if (role === "member") {
     const { claim } = await SeatClaim.claimSeatOrRequireCheckout({
@@ -746,6 +753,17 @@ enrollmentSchema.statics.ensureJoin = async function ({
     clerkUserId,
   );
   await Member.syncOrgMembership(member, organization, clerkMembership);
+
+  // A teacher can close the class while Clerk is creating the membership.
+  // Retain any existing claim, but never admit the learner into a closed room.
+  if (role === "member") {
+    const current = await Classroom.findOne({
+      _id: classroom._id,
+      organization: organization._id,
+    }).select("closesAt isActive").lean();
+    if (!current) throw Object.assign(new Error("Classroom not found"), { statusCode: 404 });
+    require("../licensing/enrollmentWindow").requireOpen(current);
+  }
 
   let enrollment = await this.findOne({
     classroomId: classroom._id,
@@ -911,6 +929,7 @@ enrollmentSchema.statics.transferStudentBetweenClassrooms = async function ({
     throw makeTransferError("Student not found.", 404, "STUDENT_NOT_FOUND");
   }
 
+  await require("../licensing/enrollmentWindow").check(toClassroom, member);
   const sourceEnrollment = await this.findOne({
     classroomId: fromClassroomId,
     userId: member._id,

@@ -205,6 +205,26 @@ exports.createStudentCheckout = async function createStudentCheckout(
       });
     }
 
+    const email = getClerkPrimaryEmail(req.clerkUser);
+    await require("./enrollmentWindow").check(classroom, req.user, { email });
+    const join = require("./joinPolicy");
+    join.assertJoinPolicyAllowed({
+      classroom,
+      organization,
+      joinPolicy: classroom.joinPolicy,
+      joinSource: "invite_link",
+    });
+    if (classroom.allowAnonymousJoin === false || classroom.joinPolicy === "roster_only") {
+      const rosterSeat = await require("./enrollmentWindow").reservation(
+        classroom,
+        email || SeatClaim.getPrimaryEmail(req.user),
+      );
+      join.assertRosterAccessAllowed({
+        classroom,
+        rosterSeat,
+        joinPolicy: classroom.joinPolicy,
+      });
+    }
     const session = await createStudentSeatCheckoutSession({
       organization,
       member: req.user,
@@ -258,6 +278,24 @@ exports.createOrgCheckout = async function createOrgCheckout(req, res, next) {
   }
 };
 
+exports.getOrgCheckoutStatus = async function getOrgCheckoutStatus(req, res, next) {
+  try {
+    const sessionId = String(req.query.sessionId || "");
+    if (!sessionId) return res.status(400).json({ error: "sessionId is required" });
+    const record = await StripeCheckoutRecord.findOne({
+      stripeSessionId: sessionId,
+      organization: req.organization._id,
+      purchaserUserId: req.user._id,
+      type: "org_seats",
+    }).select("status").lean();
+    // Only a committed seat credit is a successful return from Checkout.
+    const status = ["completed", "failed"].includes(record?.status) ? record.status : "pending";
+    return res.set("Cache-Control", "no-store").json({ success: true, data: { status } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 exports.getStudentCheckoutStatus = async function getStudentCheckoutStatus(
   req,
   res,
@@ -294,10 +332,17 @@ exports.getStudentCheckoutStatus = async function getStudentCheckoutStatus(
     }
 
     if (session.payment_status !== "paid") {
+      const failed = session.status === "complete" && await StripeCheckoutRecord.exists({
+        stripeSessionId: session.id,
+        organization: metadata.organizationId,
+        purchaserUserId: req.user._id,
+        type: "student_seat",
+        status: "failed",
+      });
       return res.json({
         success: true,
         data: {
-          status: "pending",
+          status: failed || session.status === "expired" ? "failed" : "pending",
           paymentStatus: session.payment_status || "unpaid",
         },
       });
@@ -313,6 +358,21 @@ exports.getStudentCheckoutStatus = async function getStudentCheckoutStatus(
     if (record?.status !== "completed") {
       // Stripe normally invokes this through the webhook endpoint. Replaying the
       // same idempotent handler here recovers a delayed or failed delivery.
+      // A delayed browser return cannot establish when payment completed.
+      // Wait for the signed event if using the current time could reject it.
+      const room = await Classroom.findOne({
+        _id: metadata.classroomId,
+        organization: metadata.organizationId,
+      });
+      if (
+        room?.enrollmentEndsAt &&
+        Date.now() > +room.enrollmentEndsAt + require("./enrollmentWindow").graceMs
+      ) {
+        return res.json({
+          success: true,
+          data: { status: "pending", paymentStatus: session.payment_status },
+        });
+      }
       const result = await processCheckoutSessionCompleted(session);
       record = result.record;
     }
@@ -337,7 +397,11 @@ exports.getStudentAccess = async function getStudentAccess(req, res, next) {
       userId: req.user._id,
       status: { $in: ["active", "held"] },
     })
-      .populate("classroomId", "name description")
+      .populate({
+        path: "classroomId",
+        select: "name description",
+        match: { $nor: [{ closedAccess: "none", closesAt: { $lte: new Date() } }] },
+      })
       .populate("seatPoolId", "planKey status")
       .sort({ claimedAt: -1 });
 

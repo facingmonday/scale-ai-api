@@ -213,6 +213,22 @@ async function run(classroom, actor, input, preview) {
       .session(session)
       .lean();
     const result = review(input, seats, enrolled, availability);
+    const current = await require("../classroom/classroom.model")
+      .findOne({ _id: classroom._id, organization: classroom.organization })
+      .session(session);
+    if (!current) throw fail("Classroom not found", 404);
+    require("./enrollmentWindow").roster(current, result.rows);
+    if (require("./enrollmentWindow").expired(current)) {
+      for (const row of result.rows.filter((row) => row.seatId && !row.problem)) {
+        const seat = seats.find((s) => String(s._id) === String(row.seatId));
+        if (
+          !seat ||
+          row.email !== seat.email ||
+          (row.studentId && seat.studentId && row.studentId !== seat.studentId)
+        )
+          throw fail("A reserved place cannot be reassigned after enrollment ends.", 403);
+      }
+    }
     if (preview) return result;
     if ((input.digest || input.blackboard) && result.digest !== input.digest)
       throw fail("Roster changed. Review again before importing.", 409);

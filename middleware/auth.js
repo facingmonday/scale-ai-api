@@ -617,6 +617,11 @@ const requireActiveClassroom = (options = {}) => {
         }
       }
 
+      if (
+        enrollment.role !== "admin" &&
+        require("../services/classroom/learnerAccess").deny(classroom, req, res)
+      )
+        return;
       // Attach classroom and enrollment info to request
       req.activeClassroom = classroom;
       req.classroomRole = enrollment.role;

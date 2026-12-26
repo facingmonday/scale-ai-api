@@ -304,7 +304,16 @@ async function buildLeaderboardCategory({
  *           items:
  *             $ref: '#/components/schemas/LeaderboardCategory'
  */
+const Allowance = require("../licensing/classroomAllowance.model");
 const classroomSchema = new mongoose.Schema({
+  allocationManaged: { type: Boolean, immutable: true },
+  firstChallengeOpenedAt: Date,
+  enrollmentDays: { type: Number, default: 14, min: 1, max: 30, validate: Number.isInteger },
+  enrollmentEndsAt: Date,
+  closesAt: Date,
+  closedAccess: { type: String, enum: ["read_only", "none"], default: "read_only" },
+  closureHistory: { type: [{ _id: false, closedAt: Date, reopenedAt: Date }], default: undefined, select: false },
+  lifecycleRevision: {type: Number, default: 0},
   startingCapital: { type: Number, default: 50000, min: 0 },
   cashRule: { type: String, default: "supply_chain" },
   operatingDefaults: { type: mongoose.Schema.Types.Mixed, default: {} },
@@ -479,7 +488,9 @@ classroomSchema.statics.getDashboard = async function (
     _id: classroomId,
     organization: organizationId,
   })
-    .select("name description isActive")
+    .select(
+      "name description isActive closesAt closedAccess enrollmentEndsAt enrollmentDays firstChallengeOpenedAt allocationManaged automationSettings lifecycleRevision",
+    )
     .lean();
 
   if (!classDoc) {
@@ -574,6 +585,7 @@ classroomSchema.statics.getDashboard = async function (
   }));
 
   return {
+    lifecycle: require("./lifecycle").state(classDoc),
     className: classDoc.name,
     classDescription: classDoc.description,
     isActive: classDoc.isActive,
@@ -620,7 +632,7 @@ classroomSchema.statics.getStudentDashboard = async function (
         publishMode: Challenge.getPublishMode(visibleScenario),
         week: visibleScenario.week,
         publishAt: visibleScenario.publishAt,
-        submissionDeadlineAt: visibleScenario.submissionDeadlineAt,
+        submissionDeadlineAt: require("./lifecycle").deadline(classDoc, visibleScenario),
         closeSubmissionsAt: visibleScenario.closeSubmissionsAt,
         automationStatus: visibleScenario.automationStatus,
       }
@@ -832,6 +844,7 @@ classroomSchema.statics.getStudentDashboard = async function (
   }
 
   return {
+    lifecycle: require("./lifecycle").state(classDoc),
     className: classDoc.name,
     classDescription: classDoc.description,
     isActive: classDoc.isActive,
@@ -956,6 +969,7 @@ classroomSchema.statics.validateStudentAccess = async function (
     throw new Error("Class not found");
   }
 
+  if (require("./lifecycle").hidden(classDoc)) throw new Error("Class not found");
   // Resolve Clerk user -> Member
   const Member = require("../members/member.model");
   const member = await Member.findOne({ clerkUserId }).select("_id");
@@ -1428,7 +1442,15 @@ classroomSchema.statics.deleteClassroom = async function (
   stats.enrollmentsDeleted = enrollmentsResult.deletedCount || 0;
 
   // 12. Finally, delete the classroom itself
-  await this.findByIdAndDelete(classroomId);
+  await this.db.transaction(async (session) => {
+    const deleted = await this.findOneAndDelete(
+      { _id: classroomId, organization: organizationId },
+      { session },
+    );
+    if (deleted?.allocationManaged && !deleted.firstChallengeOpenedAt) {
+      await Allowance.change(organizationId, "release", deleted.updatedBy, session);
+    }
+  });
 
   require("../grading/grading.cleanup").afterDeletion({
     organization: organizationId,
@@ -1439,34 +1461,19 @@ classroomSchema.statics.deleteClassroom = async function (
   return stats;
 };
 
-const { getDefaultFreeTeacherLimits } = require("../licensing/planCatalog");
 const { makeLicensingError } = require("../licensing/licensing.errors");
 
-/**
- * Check whether the organization can create another classroom under free-tier limits.
- */
-classroomSchema.statics.canCreateClassroom = async function ({ organization }) {
-  const freeLimits = getDefaultFreeTeacherLimits();
-  const activeClassrooms = await this.countDocuments({
-    organization: organization._id,
-    isActive: true,
+classroomSchema.statics.canCreateClassroom = function ({ organization }) {
+  return Allowance.capacity(organization._id);
+};
+
+classroomSchema.methods.saveWithReservation = async function () {
+  await Allowance.initialize(this.organization, this.createdBy);
+  this.allocationManaged = true;
+  await this.constructor.db.transaction(async (session) => {
+    await Allowance.change(this.organization, "reserve", this.createdBy, session);
+    await this.save({ session });
   });
-
-  if (activeClassrooms >= freeLimits.classroomLimit) {
-    return {
-      allowed: false,
-      reason: "free_classroom_limit_reached",
-      limit: freeLimits.classroomLimit,
-      activeClassrooms,
-    };
-  }
-
-  return {
-    allowed: true,
-    reason: "free_teacher_workspace",
-    limit: freeLimits.classroomLimit,
-    activeClassrooms,
-  };
 };
 
 /**
@@ -1478,7 +1485,7 @@ classroomSchema.statics.requireCanCreateClassroom = async function ({
   const decision = await this.canCreateClassroom({ organization });
   if (!decision.allowed) {
     throw makeLicensingError(
-      "Your organization has reached its active classroom limit. Contact support to add another classroom.",
+      "No classrooms available. Contact SCALE to add classrooms.",
       402,
       "CLASSROOM_LIMIT_REACHED",
       decision,

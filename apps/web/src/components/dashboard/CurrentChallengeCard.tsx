@@ -28,7 +28,8 @@ const CurrentScenarioCard: React.FC<CurrentScenarioCardProps> = ({
     ? normalizeScenarioId(challenge as unknown as Record<string, unknown>)
     : null;
   const submitted = submissionStatus?.submitted ?? false;
-  const scenarioLockedOrClosed = isChallengeLockedForStudents(challenge);
+  const classroomClosed = activeClassroom?.lifecycle?.status === "closed";
+  const scenarioLockedOrClosed = classroomClosed || isChallengeLockedForStudents(challenge);
 
   // Fetch ledger entry (best-effort) to check if results are available
   useEffect(() => {
@@ -91,7 +92,7 @@ const CurrentScenarioCard: React.FC<CurrentScenarioCardProps> = ({
       <div className="student-dashboard-week-meta">
         <div className="flex-1 min-w-0">
           <div className="text-text-muted text-sm">Current Challenge</div>
-          {challenge && <DueDate challenge={challenge} zone={activeClassroom?.automationSettings?.timezone} detailed />}
+          {challenge && !classroomClosed && <DueDate challenge={challenge} zone={activeClassroom?.automationSettings?.timezone} detailed />}
           <div className="student-dashboard-week-title truncate">
             {challenge ? challenge?.title : "No active challenge yet"}
           </div>
@@ -102,6 +103,8 @@ const CurrentScenarioCard: React.FC<CurrentScenarioCardProps> = ({
             <span className="badge badge-success min-w-0 max-w-full whitespace-normal break-words text-center">
               {resultsAvailable
                 ? "Results available"
+                : classroomClosed
+                ? "Read-only"
                 : scenarioLockedOrClosed
                 ? "Closed (results pending)"
                 : "Open"}
@@ -114,7 +117,7 @@ const CurrentScenarioCard: React.FC<CurrentScenarioCardProps> = ({
         </div>
       </div>
 
-      {challenge && <StudentCompletion data={submissionStatus} />}
+      {challenge && !classroomClosed && <StudentCompletion data={submissionStatus} />}
       {challenge && (
         <p className="student-dashboard-week-description max-h-24 overflow-y-auto">
           {challenge?.description ||

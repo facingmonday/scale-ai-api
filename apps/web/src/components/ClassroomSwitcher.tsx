@@ -116,6 +116,7 @@ export default function ClassroomSwitcher() {
                 >
                   <span className="classroom-switcher-item-name">
                     {classroom.name}
+                    {classroom.lifecycle?.status === "closed" ? " · Closed" : ""}
                   </span>
                   {isActive && (
                     <svg

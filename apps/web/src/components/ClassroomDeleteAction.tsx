@@ -52,7 +52,7 @@ const ClassroomDeleteAction: React.FC<Props> = ({
           <h3 className="font-semibold mb-1">Delete Classroom</h3>
           <p className="text-text-muted text-sm">
             Permanently delete this classroom. This may remove access for all
-            students and delete associated data.
+            students and delete associated data. Only deleting a classroom before its first live challenge returns a reserved allocation.
           </p>
         </div>
         <Button

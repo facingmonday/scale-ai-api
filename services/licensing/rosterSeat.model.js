@@ -74,6 +74,7 @@ rosterSeatSchema.statics.importRows = async function ({
   rows,
   updatedBy,
 }) {
+  require("./enrollmentWindow").roster(classroom, rows);
   const upserted = [];
 
   for (const row of rows) {

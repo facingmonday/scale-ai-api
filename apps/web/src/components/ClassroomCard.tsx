@@ -1,4 +1,5 @@
 import React from "react";
+import { ClassroomStatus } from "./ClassroomStatus";
 import type { ClassroomWithVirtuals } from "../types/classroom";
 
 interface ClassroomCardProps {
@@ -74,6 +75,7 @@ const ClassroomCard: React.FC<ClassroomCardProps> = ({
               </span>
             )}
           </div>
+          <ClassroomStatus room={classroom} />
           {(classroom?.ownership?.firstName ||
             classroom?.ownership?.lastName) && (
             <p className="text-sm text-text-muted">
@@ -95,7 +97,7 @@ const ClassroomCard: React.FC<ClassroomCardProps> = ({
               className="btn-teal w-full"
             >
               {isEnrolled
-                ? "Set Actve Class"
+                ? classroom.lifecycle?.status === "closed" ? "Review class" : "Enter class"
                 : isJoining
                 ? "Joining..."
                 : "Join Classroom"}

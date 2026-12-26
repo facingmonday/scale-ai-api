@@ -23,13 +23,6 @@ exports.getLedgerHistory = async function (req, res) {
       return res.status(404).json({ error: "Member not found" });
     }
 
-    const history = await LedgerEntry.getLedgerHistory(classroomId, member._id);
-
-    const includeCalculationDetails =
-      req.query.includeCalculationDetails === "true";
-
-    let historyData = history.map((entry) => entry.toObject());
-
     // Filter out ledger entries for unreleased feedback if the requester is a student
     const callingClerkUserId = req.clerkUser?.id;
     const isSelf = callingClerkUserId === clerkUserId;
@@ -45,6 +38,14 @@ exports.getLedgerHistory = async function (req, res) {
       });
     }
     const isStudent = isSelf && !isOrgAdmin;
+    const validate = isStudent
+      ? Classroom.validateStudentAccess
+      : Classroom.validateAdminAccess;
+    await validate.call(Classroom, classroomId, callingClerkUserId, req.organization._id);
+    res.set("Cache-Control", "private, no-store");
+    const history = await LedgerEntry.getLedgerHistory(classroomId, member._id);
+    const includeCalculationDetails = req.query.includeCalculationDetails === "true";
+    let historyData = history.map((entry) => entry.toObject());
 
     if (isStudent) {
       historyData = historyData.filter((entry) => {

@@ -159,6 +159,7 @@ async function createStudentSeatCheckoutSession({
       clerkOrganizationId: organization.clerkOrganizationId || "",
       purchaserUserId: String(member._id),
       classroomId: String(classroom._id),
+      checkoutStartedAt: new Date().toISOString(),
       quantity: "1",
       planKey: PLAN_KEYS.STUDENT_CLASS_PASS,
     },

@@ -167,6 +167,7 @@ const scenarioSchema = new mongoose.Schema({
     type: Date,
     default: null,
   },
+  skippedOpeningAt: Date,
   publishMode: {
     type: String,
     enum: ["MANUAL", "SCHEDULED"],
@@ -777,12 +778,12 @@ scenarioSchema.methods.updateVariables = async function (
  * @param {string} clerkUserId - Clerk user ID for updatedBy
  * @returns {Promise<Object>} Updated challenge
  */
-scenarioSchema.methods.publish = async function (clerkUserId) {
+scenarioSchema.methods.publish = async function (clerkUserId, now = new Date()) {
   const publishMode = this.constructor.getPublishMode(this);
   if (publishMode === "SCHEDULED" && !this.publishAt) {
     throw new Error("publishAt is required for scheduled opening");
   }
-  if (publishMode === "SCHEDULED" && !this.constructor.hasStarted(this)) {
+  if (publishMode === "SCHEDULED" && !this.constructor.hasStarted(this, now)) {
     this.isPublished = false;
     this.publishMode = "SCHEDULED";
     this.automationStatus = "SCHEDULED";
@@ -805,11 +806,20 @@ scenarioSchema.methods.publish = async function (clerkUserId) {
     throw new Error("Another challenge is already published and active");
   }
 
-  this.isPublished = true;
-  this.automationStatus = "acceptingSubmissions";
-  this.automationError = null;
-  this.updatedBy = clerkUserId;
-  await this.save();
+  await this.constructor.db.transaction(async (session) => {
+    await require("../classroom/lifecycle").publish(this, clerkUserId, now, session);
+    this.isPublished = true;
+    this.automationStatus = "acceptingSubmissions";
+    this.automationError = null;
+    this.updatedBy = clerkUserId;
+    await this.save({ session });
+  });
+  this.$session(null);
+  try {
+    await queueScenarioPublishedEmails(this);
+  } catch (error) {
+    console.error("Error queueing challenge published emails:", error);
+  }
   return this;
 };
 
@@ -820,6 +830,7 @@ scenarioSchema.methods.publish = async function (clerkUserId) {
  */
 scenarioSchema.methods.unpublish = async function (clerkUserId) {
   this.isPublished = false;
+  this.skippedOpeningAt = undefined;
   this.isLockedForStudents = false;
   this.publishMode = "MANUAL";
   this.publishAt = null;
@@ -987,7 +998,7 @@ scenarioSchema.pre("save", function (next) {
 scenarioSchema.post("save", async function (doc, next) {
   try {
     // Skip published email check if challenge is being closed (results email will be sent when ledger entries are created)
-    if (doc._isClosedJustSet) {
+    if (doc._isClosedJustSet || doc.$session()?.inTransaction()) {
       return next();
     }
 
@@ -1047,6 +1058,7 @@ async function queueScenarioPublishedEmails(challenge) {
     return;
   }
 
+  if (require("../classroom/lifecycle").closed(classroom)) return;
   // Get all enrolled students (members only) - explicitly exclude admins
   const memberEnrollments = await Enrollment.findByClassAndRole(
     classroomId,
@@ -1702,6 +1714,7 @@ scenarioSchema.methods.markAutomationBlocked = async function (message) {
 scenarioSchema.statics.publishDueScenarios = async function (now) {
   const dueScenarios = await this.find({
     isPublished: false,
+    skippedOpeningAt: null,
     isClosed: false,
     publishAt: { $ne: null, $lte: now },
     $or: [
@@ -1733,17 +1746,39 @@ scenarioSchema.statics.publishDueScenarios = async function (now) {
         continue;
       }
 
-      await challenge.publish(AUTOMATION_SYSTEM_USER);
+      await challenge.publish(AUTOMATION_SYSTEM_USER, now);
       results.push({
         challengeId: challenge._id,
         action: "publish",
         status: "published",
       });
     } catch (error) {
-      challenge.automationStatus = "FAILED";
-      challenge.automationError = error.message;
-      challenge.automationLastCheckedAt = new Date();
-      await challenge.save();
+      if (error.code === "OPENING_SKIPPED") {
+        // A retry must not catch up a missed opening or overwrite a new schedule.
+        await this.updateOne({_id:challenge._id, organization:challenge.organization,
+          isPublished:false,publishAt:challenge.publishAt},{$set:{
+          skippedOpeningAt:now,automationStatus:"BLOCKED",automationError:error.message,
+        }});
+        results.push({challengeId:challenge._id,action:"publish",status:"skipped"});
+        continue;
+      }
+      // The aborted transaction may have left in-memory publication changes.
+      // Persist only failure details for the still-current schedule.
+      await this.updateOne(
+        {
+          _id: challenge._id,
+          organization: challenge.organization,
+          isPublished: false,
+          publishAt: challenge.publishAt,
+        },
+        {
+          $set: {
+            automationStatus: "FAILED",
+            automationError: error.message,
+            automationLastCheckedAt: new Date(),
+          },
+        },
+      );
       results.push({
         challengeId: challenge._id,
         action: "publish",

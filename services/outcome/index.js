@@ -213,7 +213,8 @@ router.get(
   "/student/outcomes/:challengeId/outcome",
   requireAuth(),
   checkRole("org:member"),
-  controller.getScenarioOutcome
+  require("../classroom/learnerAccess").guard("challenge"),
+  controller.getScenarioOutcome,
 );
 
 module.exports = router;

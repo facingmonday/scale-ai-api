@@ -1,4 +1,5 @@
 const { createHash, randomUUID } = require("node:crypto");
+const lifecycle = require("../../classroom/lifecycle");
 const { DateTime } = require("luxon");
 const Run = require("../challengeEmail.model");
 const Notification = require("../../notifications/notifications.model");
@@ -92,8 +93,9 @@ async function recipients(challenge, selectedAudience, memberId) {
 function content(challenge, classroom, selectedAudience) {
   const timezone = classroom.automationSettings?.timezone || "America/Chicago";
   const host = process.env.SCALE_ADMIN_HOST || "https://localhost:5173";
-  const deadline = challenge.submissionDeadlineAt
-    ? DateTime.fromJSDate(new Date(challenge.submissionDeadlineAt), {
+  const due = lifecycle.deadline(classroom, challenge);
+  const deadline = due
+    ? DateTime.fromJSDate(new Date(due), {
         zone: timezone,
       }).toFormat("MMM d, yyyy 'at' h:mm a ZZZZ")
     : null;
@@ -163,8 +165,11 @@ async function deliveryCheck(notification) {
   const classroom = await Classroom.findOne({
     _id: challenge.classroomId,
     organization: run.organization,
-  }).lean();
-  if (!classroom) return "Classroom no longer exists";
+  })
+    .select("+closureHistory")
+    .lean();
+  if (!classroom || lifecycle.missed(classroom, run.sendAt))
+    return "Classroom closed or reminder missed";
   const current = content(challenge, classroom, run.audience);
   notification.title = current.subject;
   notification.templateData = current.templateData;
@@ -224,8 +229,20 @@ async function dispatch(runId, now = new Date()) {
     const classroom = await Classroom.findOne({
       _id: challenge.classroomId,
       organization: run.organization,
-    }).lean();
+    })
+      .select("+closureHistory")
+      .lean();
     if (!classroom) fail("Classroom no longer exists", 404);
+    if (lifecycle.missed(classroom, run.sendAt, now)) {
+      await Run.updateOne(owned, {
+        $set: {
+          status: "skipped",
+          error: "Classroom closed or reminder missed",
+          completedAt: now,
+        },
+      });
+      return;
+    }
     if (!run.recipients) {
       run.recipients = await recipients(challenge, run.audience);
       await Run.updateOne(owned, { $set: { recipients: run.recipients } });

@@ -75,7 +75,12 @@ async function auditSeatCredits(connection) {
   const unfinishedPurchases = await db
     .collection("stripecheckoutrecords")
     .aggregate([
-      { $match: { type: "org_seats", status: { $ne: "completed" } } },
+      {
+        $match: {
+          type: "org_seats", status: { $ne: "completed" },
+          $nor: [{ status: "failed", "metadata.failure": "async_payment_failed" }],
+        },
+      },
       {
         $lookup: {
           from: "seatcredits",

@@ -147,7 +147,8 @@ router.get(
 router.post(
   "/student/decision",
   requireMemberAuth(),
-  controller.submitWeeklyDecisions
+  require("../classroom/learnerAccess").guard("challenge"),
+  controller.submitWeeklyDecisions,
 );
 
 /**
@@ -189,7 +190,8 @@ router.post(
 router.put(
   "/student/decision/:decisionId",
   requireMemberAuth(),
-  controller.updateWeeklyDecisions
+  require("../classroom/learnerAccess").guard("challenge"),
+  controller.updateWeeklyDecisions,
 );
 
 /**
@@ -209,7 +211,8 @@ router.put(
 router.get(
   "/student/decision/status",
   requireMemberAuth(),
-  controller.getSubmissionStatus
+  require("../classroom/learnerAccess").guard("challenge"),
+  controller.getSubmissionStatus,
 );
 
 /**

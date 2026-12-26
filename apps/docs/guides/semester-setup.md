@@ -12,6 +12,28 @@ Start with a registration roster and a fresh Blackboard Ultra gradebook download
 6. **Schedule** — Set the course timezone and save. Create the first challenge and publish it or schedule publication. Confirm the deadline and lock time separately.
 7. **Launch** — Refresh the checklist. Once the preceding steps are ready, copy the invitation link and share it with the section. Copying a link does not email students.
 
+## Set the enrollment window
+
+Open **Enrollment & Closure** in the classroom before the first live challenge. Choose 1 to 30 days, with 14 days as the default. Students can enroll during setup. The clock starts when the first challenge opens to learners, including a practice challenge. Previews and scheduling leave the clock stopped.
+
+After the deadline, a student with a matching roster reservation made before the deadline can still join while the classroom is open. New roster additions stop. Ordinary seat and payment requirements still apply. A student who started checkout before the deadline has 15 minutes after it to pay. Closing the classroom ends entry even during that grace period.
+
+## Close a semester or training session
+
+1. In **Enrollment & Closure**, choose **Read-only** to let enrolled learners review materials, their work and released feedback, or **No access** to hide the classroom and block access to its content. You can change this choice after closing.
+2. Choose **Close now** or enter a **Closing date** and select **Schedule closure**. Leave the time blank to include the entire day in the classroom time zone. For a workshop ending at 4 PM, set that time explicitly. With no scheduled date, the classroom stays open until you close it.
+3. Review any affected challenge openings, submission windows and reminders. Change the schedule or confirm the cutoff. Students see the closing time and future access in SCALE. SCALE sends no closure email.
+
+Closed classrooms appear below open classrooms in the same list. Closing stops new submissions, edits and enrollment. You can finish processing work, grade and release feedback. Existing release dates stay in effect. Every assigned student seat stays with its learner.
+
+Select **Reopen classroom** to resume future activities. Missed challenge openings and reminders stay skipped. You can reschedule them. Reopening preserves the original enrollment deadline, including time spent closed.
+
+## Plan for the next group
+
+Creating a classroom reserves one allocation. Deleting it before the first live challenge returns that reservation. Once a challenge opens, the classroom counts as used permanently. Closing, reopening or deleting a used classroom leaves your allowance unchanged.
+
+If both included classrooms ran this fall, you have zero left for new spring sections. [Contact SCALE](https://scalelxp.com/contact) to add classrooms. You can use a template to start a new group with its own roster and history. Classrooms marked **Grandfathered** keep their existing records and seats and leave your starting allowance intact.
+
 ## Choose what appears on the leaderboard
 
 Open **Definitions → Metric Definitions** and edit an active numeric metric. Under **Leaderboard**, select **Show on teacher leaderboard**, **Show on student leaderboard**, or both. Student visibility starts off by default. Saved classroom templates carry these choices forward.

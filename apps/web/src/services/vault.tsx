@@ -163,7 +163,20 @@ async function deleteTag(classroomId: string, tagId: string) {
   return response.data;
 }
 
+async function downloadFile(classroomId: string, id: string, name: string) {
+  const response = await axios.get(`${API_HOST}/${API_VERSION}/files/${id}/download`, {
+    headers: { ...(await TokenHandler.getHeaders()), "x-classroom": classroomId },
+    responseType: "blob",
+  });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(response.data);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
 const vaultService = {
+  downloadFile,
   getFiles,
   uploadFile,
   updateFile,

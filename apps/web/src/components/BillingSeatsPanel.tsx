@@ -70,18 +70,39 @@ const BillingSeatsPanel: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (searchParams.get("checkout") === "success") {
-      setCheckoutMessage(
-        "Payment received. Organization seats have been updated.",
-      );
-      void load();
+    const id = searchParams.get("session_id");
+    if (searchParams.get("checkout") !== "success" || !id) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    let attempts = 0;
+    setCheckoutMessage("Checking payment. Seats will appear after confirmation.");
+    const check = async () => {
+      const status = await licensingService.getOrgCheckoutStatus(id).catch(() => "pending");
+      if (cancelled) return;
+      if (status === "pending") {
+        if (++attempts < 20) timer = window.setTimeout(check, 3000);
+        else setCheckoutMessage("Waiting for payment confirmation. Refresh this page later to check before purchasing again.");
+        return;
+      }
+      if (status === "completed") {
+        setCheckoutMessage("Payment received. Organization seats have been updated.");
+        void load();
+      } else {
+        setCheckoutMessage(null);
+        setError("Payment did not complete. No seats were added. Please try again.");
+      }
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         next.delete("checkout");
         next.delete("session_id");
         return next;
-      });
-    }
+      }, { replace: true });
+    };
+    void check();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [searchParams, setSearchParams]);
 
   const purchaseSeats = async () => {
@@ -170,7 +191,7 @@ const BillingSeatsPanel: React.FC = () => {
       </div>
 
       {checkoutMessage && (
-        <div className="p-4 bg-green-500/10 border border-green-500/20 text-green-400 rounded-lg text-sm">
+        <div role="status" className="p-4 border border-ui-border rounded-lg text-sm">
           {checkoutMessage}
         </div>
       )}

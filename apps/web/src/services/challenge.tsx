@@ -1,3 +1,4 @@
+import { confirmSchedule } from "./closureConflict";
 import TokenHandler from "./base";
 import { API_HOST, API_VERSION } from "../config";
 import axios from "axios";
@@ -23,7 +24,7 @@ async function create(data: CreateScenarioRequest) {
     {
       headers: await TokenHandler.getHeaders(),
     },
-  );
+  ).catch(confirmSchedule);
   return response.data;
 }
 
@@ -45,7 +46,7 @@ async function update(challengeId: string, data: UpdateScenarioRequest) {
     {
       headers: await TokenHandler.getHeaders(),
     },
-  );
+  ).catch(confirmSchedule);
   return response.data;
 }
 
@@ -277,7 +278,13 @@ const challengeService = {
     return response.data.data;
   },
   async createWithWizard(classroomId: string, draft: WizardDraft, schedule: WizardSchedule, pointsPossible?: number): Promise<{ _id: string }> {
-    const response = await axios.post(`${API_HOST}/${API_VERSION}/admin/challenges/wizard`, { classroomId, draft, schedule, pointsPossible }, { headers: await TokenHandler.getHeaders() });
+    const response = await axios
+      .post(
+        `${API_HOST}/${API_VERSION}/admin/challenges/wizard`,
+        { classroomId, draft, schedule, pointsPossible },
+        { headers: await TokenHandler.getHeaders() },
+      )
+      .catch(confirmSchedule);
     return response.data.data;
   },
   updateProcessingSettings,

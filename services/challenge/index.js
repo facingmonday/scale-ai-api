@@ -581,6 +581,7 @@ router.patch(
 router.get(
   "/student/challenges/current",
   requireMemberAuth(),
+  require("../classroom/learnerAccess").guard("classroom"),
   controller.getCurrentScenario,
 );
 
@@ -611,6 +612,7 @@ router.get(
 router.get(
   "/student/challenges/:id",
   requireMemberAuth(),
+  require("../classroom/learnerAccess").guard("challenge"),
   controller.getScenarioByIdForStudent,
 );
 
@@ -637,6 +639,7 @@ router.get(
 router.get(
   "/student/challenges",
   requireMemberAuth(),
+  require("../classroom/learnerAccess").guard("classroom"),
   controller.getStudentScenariosByClassroom,
 );
 

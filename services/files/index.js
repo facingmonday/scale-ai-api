@@ -4,6 +4,26 @@ const router = express.Router();
 const { requireAuth, requireActiveClassroom } = require("../../middleware/auth");
 const { upload } = require("../../lib/spaces");
 
+/**
+ * @openapi
+ * /v1/files/{id}/download:
+ *   get:
+ *     summary: Download a Vault file visible to the current classroom member
+ *     security: [{ BearerAuth: [] }]
+ *     tags: [Files]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string } }
+ *       - { in: header, name: x-classroom, required: true, schema: { type: string } }
+ *     responses:
+ *       200:
+ *         description: Private file download
+ *         content:
+ *           application/octet-stream:
+ *             schema: { type: string, format: binary }
+ *       403: { description: Classroom access required }
+ *       404: { description: File unavailable }
+ */
+router.get("/:id/download", requireAuth(), requireActiveClassroom(), controller.download);
 router.get("/", requireAuth(), requireActiveClassroom(), controller.get);
 router.post(
   "/upload",

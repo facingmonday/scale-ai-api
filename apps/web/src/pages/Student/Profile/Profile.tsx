@@ -162,7 +162,8 @@ const Profile: React.FC = () => {
     },
   );
 
-  const disabled = !form.formState.isValid || isSaving;
+  const disabled =
+    activeClassroom?.lifecycle?.status === "closed" || !form.formState.isValid || isSaving;
 
   if (error && !profile) {
     return (
@@ -186,6 +187,7 @@ const Profile: React.FC = () => {
       <LoadingOverlay loading={isLoading} />
       <div className="page">
         <div className="container">
+          <fieldset disabled={activeClassroom?.lifecycle?.status==="closed"} className="min-w-0 border-0 p-0">
           <FormProvider {...form}>
             {(errorSummary.length > 0 ||
               (showValidationError && !form.formState.isValid)) && (
@@ -412,7 +414,7 @@ const Profile: React.FC = () => {
                 </div>
               </div>
             )}
-          </FormProvider>
+          </FormProvider></fieldset>
         </div>
       </div>
     </BasicLayout>

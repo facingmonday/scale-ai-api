@@ -17,6 +17,7 @@ import type {
 } from "../types/readiness";
 
 async function create(data: {
+  enrollmentDays?: number;
   name: string;
   description?: string;
   imageUrl?: string;
@@ -186,9 +187,37 @@ async function restoreTemplate(
   return response.data;
 }
 
+export type LifecycleChange = {
+  action: "schedule" | "close" | "cancel" | "reopen" | "access" | "enrollment";
+  revision: number;
+  date?: string;
+  time?: string;
+  access?: "read_only" | "none";
+  enrollmentDays?: number;
+  confirm?: boolean;
+};
+
+async function lifecycle(id: string, change?: LifecycleChange) {
+  const response = await authenticatedRequest((headers) =>
+    axios.request<{ data: import("../types/classroom").ClassroomLifecycle }>({
+      url: `${API_HOST}/${API_VERSION}/admin/class/${id}/lifecycle`,
+      method: change ? "PUT" : "GET",
+      headers,
+      data: change,
+    }),
+  );
+  return response.data.data;
+}
+
 const classroomService = {
-  async semester(classroomId:string,copied=false,signal?:AbortSignal){
-    const res=await axios({url:`${API_HOST}/${API_VERSION}/admin/class/${classroomId}/semester-setup`,method:copied?"POST":"GET",headers:await TokenHandler.getHeaders(),signal});
+  lifecycle,
+  async semester(classroomId: string, copied = false, signal?: AbortSignal) {
+    const res = await axios({
+      url: `${API_HOST}/${API_VERSION}/admin/class/${classroomId}/semester-setup`,
+      method: copied ? "POST" : "GET",
+      headers: await TokenHandler.getHeaders(),
+      signal,
+    });
     return res.data;
   },
   create,

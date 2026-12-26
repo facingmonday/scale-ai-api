@@ -4,7 +4,7 @@ const ClassroomReport = require("./classroomReport.model");
 const AutomationTask = require("./automationTask.model");
 const AutomationTaskRun = require("./automationTaskRun.model");
 const tools = require("./tools");
-const { deleteFile } = require("../../lib/spaces");
+const vault = require("../files/access");
 
 // Define Student Agent (Tutor)
 const studentAgent = new LlmAgent({
@@ -227,7 +227,8 @@ exports.getChatHistory = async function (req, res) {
 exports.getClassroomReports = async function (req, res) {
   try {
     const classroomId = req.activeClassroom._id;
-    const query = { classroomId };
+    const query = { classroomId, organization: req.organization._id };
+    res.set("Cache-Control", "private, no-store");
 
     // Apply visibility filter based on student/teacher role
     if (req.classroomRole !== "admin") {
@@ -263,12 +264,11 @@ exports.getClassroomReports = async function (req, res) {
       .sort({ createdDate: -1 })
       .lean();
 
-    const formattedReports = reports.map(report => ({
+    const formattedReports = reports.map(vault.present).map(report => ({
       _id: report._id,
       title: report.title || report.challengeId?.title || "Classroom Report",
       fileName: report.fileName || null,
-      fileUrl: report.fileUrl || null,
-      key: report.key || null,
+      downloadable: report.downloadable,
       fileSize: report.fileSize || null,
       mimeType: report.mimeType || null,
       tags: report.tags || ["classroom report"],
@@ -320,7 +320,7 @@ exports.uploadVaultFile = async function (req, res) {
       reportType: "UPLOADED_FILE",
       title: title || req.file.originalname,
       fileName: req.file.originalname,
-      fileUrl: req.file.location,
+      bucket: req.fileData?.bucket || req.file.bucket || process.env.SPACES_BUCKET,
       key: req.fileData?.key || req.file.key,
       fileSize: req.file.size,
       mimeType: req.file.mimetype,
@@ -334,7 +334,7 @@ exports.uploadVaultFile = async function (req, res) {
 
     await report.save();
 
-    res.status(201).json({ success: true, report });
+    res.status(201).json({ success: true, report: vault.present(report) });
   } catch (error) {
     console.error("Error uploading vault file:", error);
     res.status(500).json({ error: error.message });
@@ -344,7 +344,11 @@ exports.uploadVaultFile = async function (req, res) {
 exports.deleteVaultFile = async function (req, res) {
   try {
     const { id } = req.params;
-    const report = await ClassroomReport.findById(id);
+    const report = await ClassroomReport.findOne({
+      _id: id,
+      classroomId: req.activeClassroom._id,
+      organization: req.organization._id,
+    });
 
     if (!report) {
       return res.status(404).json({ error: "File not found" });
@@ -357,15 +361,7 @@ exports.deleteVaultFile = async function (req, res) {
       return res.status(403).json({ error: "Unauthorized to delete this file" });
     }
 
-    if (report.key) {
-      try {
-        await deleteFile(process.env.SPACES_BUCKET, report.key);
-      } catch (err) {
-        console.warn("Failed to delete physical file from spaces:", err.message);
-      }
-    }
-
-    await ClassroomReport.findByIdAndDelete(id);
+    await vault.remove(report);
 
     res.status(200).json({ success: true, message: "File deleted successfully" });
   } catch (error) {

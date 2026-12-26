@@ -396,6 +396,11 @@ async function create(args, input) {
   );
   const settings = parse(settingsSchema, input.schedule);
   const schedule = parseSchedule(settings, args.classroom);
+  require("../../classroom/lifecycle").warnSchedule(
+    args.classroom,
+    schedule,
+    input.confirmClosureAt,
+  );
   return ai.createChallengeFromSpec({
     ...args,
     pointsPossible,

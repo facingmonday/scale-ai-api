@@ -124,6 +124,13 @@ async function applyClerkSeatGrant({
   actor = "clerk_webhook",
   dryRun = false,
 }) {
+  if (privateMetadata?.classroomGrant && !dryRun) {
+    await require("./classroomAllowance.model").applyGrant(
+      organizationId,
+      privateMetadata.classroomGrant,
+      actor,
+    );
+  }
   const grant = privateMetadata?.seatGrant;
   if (grant === undefined || grant === null) return { ignored: true };
   try {

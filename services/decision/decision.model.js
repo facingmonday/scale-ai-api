@@ -364,6 +364,16 @@ submissionSchema.statics.createSubmission = async function (
 
   // Persist answers, provenance, and their audit snapshot as one accepted write.
   await this.db.transaction(async (session) => {
+    if (
+      createOptions.studentSubmission ||
+      !createOptions.generation ||
+      createOptions.generation.method === "MANUAL"
+    )
+      await require("../classroom/learnerAccess").assertParticipation(
+        classroomId,
+        organizationId,
+        session,
+      );
     await decision.save({ session });
 
     // Create variable values if provided
@@ -470,6 +480,11 @@ submissionSchema.statics.updateSubmission = async function (
   // writes: even a partial insert or metadata-save failure must retain old answers.
   // Re-read inside each retry so an omitted challenge answer uses current state.
   return this.db.transaction(async (session) => {
+    await require("../classroom/learnerAccess").assertParticipation(
+      classroomId,
+      organizationId,
+      session,
+    );
     const currentDecision = await this.findOne({
       _id: decision._id,
       organization: organizationId,

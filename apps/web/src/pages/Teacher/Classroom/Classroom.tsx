@@ -29,7 +29,10 @@ import { AutomationTasksPanel } from "@/components/AutomationTasksPanel";
 
 
 import SemesterSetup from "@/components/SemesterSetup";
+import ClassroomClosure from "@/components/ClassroomClosure";
+
 type ClassroomTab =
+  | "closure"
   | "setup"
   | "details"
   | "automation"
@@ -40,8 +43,9 @@ type ClassroomTab =
   | "preferences";
 
 const CLASSROOM_TABS: { key: ClassroomTab; label: string }[] = [
-  {key:"setup",label:"Semester Setup"},
+  { key: "setup", label: "Semester Setup" },
   { key: "details", label: "Details" },
+  { key: "closure", label: "Enrollment & Closure" },
   { key: "automation", label: "Automation" },
   { key: "prompts", label: "Prompts" },
   { key: "classAccess", label: "Class Access" },
@@ -550,6 +554,7 @@ const TeacherClassroom: React.FC = () => {
             </div>
           ) : null}
 
+          {!isLoadingClassroom && !loadError && activeTab==="closure" && classroom && <ClassroomClosure id={classroomId} key={classroomId}/>}
           {!isLoadingClassroom && !loadError && activeTab==="setup" && classroom && <SemesterSetup key={classroomId} classroom={classroom}/>}
           {!isLoadingClassroom && !loadError && activeTab === "details" && (
           <div className="flex flex-col sm:flex-row gap-4 w-full">

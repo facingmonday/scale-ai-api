@@ -12,7 +12,7 @@ const ClassroomTemplate = require("../classroomTemplate/classroomTemplate.model"
 const MetricDefinition = require("../metricDefinition/metricDefinition.model");
 
 test("classroom template and metric definitions lifecycle integration", async (t) => {
-  await setupTestDb();
+  await setupTestDb({ replicaSet: true });
   t.after(async () => {
     await teardownTestDb();
   });

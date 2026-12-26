@@ -298,6 +298,11 @@ exports.createScenario = async function (req, res) {
       scheduleInput.feedbackReleaseMode = "MANUAL";
     }
 
+    require("../classroom/lifecycle").warnSchedule(
+      classroom,
+      scheduleInput,
+      req.body.confirmClosureAt,
+    );
     // Create challenge using static method
     const challenge = await Challenge.createScenario(
       classroomId,
@@ -338,6 +343,10 @@ exports.createScenario = async function (req, res) {
       data: challenge,
     });
   } catch (error) {
+    if (error.code === "SCHEDULE_CONFLICT")
+      return res
+        .status(409)
+        .json({ code: error.code, error: error.message, details: error.details });
     console.error("Error creating challenge:", error);
     if (error.statusCode) {
       return res.status(error.statusCode).json({ error: error.message });
@@ -445,7 +454,7 @@ exports.updateScenario = async function (req, res) {
     }
 
     // Verify admin access
-    await Classroom.validateAdminAccess(
+    const editingRoom = await Classroom.validateAdminAccess(
       challenge.classroomId,
       clerkUserId,
       organizationId,
@@ -500,6 +509,17 @@ exports.updateScenario = async function (req, res) {
         ? scheduleInput.publishAt
         : challenge.publishAt;
     validateOpeningSchedule(effectivePublishMode, effectivePublishAt);
+    if (
+      ["publishAt", "submissionDeadlineAt", "closeSubmissionsAt"].some(
+        (k) => req.body[k] !== undefined && !sameInstant(scheduleInput[k], challenge[k]),
+      )
+    ) {
+      require("../classroom/lifecycle").warnSchedule(
+        editingRoom,
+        scheduleInput,
+        req.body.confirmClosureAt,
+      );
+    }
 
     if (
       challenge.isPublished &&
@@ -527,6 +547,12 @@ exports.updateScenario = async function (req, res) {
         challenge[field] = value;
       }
     });
+    if (
+      challenge.skippedOpeningAt &&
+      (challenge.isModified("publishAt") || effectivePublishMode !== currentPublishMode)
+    ) {
+      challenge.skippedOpeningAt = undefined;
+    }
     challenge.publishMode = effectivePublishMode;
     if (effectivePublishMode === "MANUAL") {
       challenge.publishAt = null;
@@ -570,6 +596,10 @@ exports.updateScenario = async function (req, res) {
       data: updatedScenario,
     });
   } catch (error) {
+    if (error.code === "SCHEDULE_CONFLICT")
+      return res
+        .status(409)
+        .json({ code: error.code, error: error.message, details: error.details });
     console.error("Error updating challenge:", error);
     if (error.statusCode) {
       return res.status(error.statusCode).json({ error: error.message });
@@ -1275,7 +1305,10 @@ exports.getCurrentScenario = async function (req, res) {
           week: challenge.week,
           publishAt: challenge.publishAt,
           publishMode: Challenge.getPublishMode(challenge),
-          submissionDeadlineAt: challenge.submissionDeadlineAt,
+          submissionDeadlineAt: require("../classroom/lifecycle").deadline(
+            req.learnerClassroom,
+            challenge,
+          ),
           closeSubmissionsAt: challenge.closeSubmissionsAt,
           automationMode: challenge.automationMode,
           automationStatus: challenge.automationStatus,
@@ -1434,6 +1467,10 @@ exports.getStudentScenariosByClassroom = async function (req, res) {
 
         return {
           ...challenge,
+          submissionDeadlineAt: require("../classroom/lifecycle").deadline(
+            req.learnerClassroom,
+            challenge,
+          ),
           decision: decision || null,
           ...require("../decision/completion").completion(challenge, decision, isEnrolled),
           outcome: safeOutcome,
@@ -1538,6 +1575,10 @@ exports.getScenarioByIdForStudent = async function (req, res) {
 
     const studentChallenge = { ...challenge };
     delete studentChallenge.grading;
+    studentChallenge.submissionDeadlineAt = require("../classroom/lifecycle").deadline(
+      req.learnerClassroom,
+      challenge,
+    );
     res.json({
       success: true,
       data: {

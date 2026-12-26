@@ -17,6 +17,7 @@ export default function Auth() {
   const [studentIdInput, setStudentIdInput] = useState("");
   const [isSubmittingStudentId, setIsSubmittingStudentId] = useState(false);
   const [isJoiningAfterCheckout, setIsJoiningAfterCheckout] = useState(false);
+  const [awaitingPayment, setAwaitingPayment] = useState(false);
 
   const { orgId, classroomId, checkoutStatus, checkoutSessionId } = useMemo(() => {
     const params = new URLSearchParams(location.search);
@@ -93,9 +94,16 @@ export default function Auth() {
     if (!isJoinFlow || !isLoaded || !isSignedIn || !isCheckoutSuccess) return;
 
     let cancelled = false;
-
+    let attempts = 0;
+    let checking = false;
     const checkCheckout = async () => {
-      if (cancelled) return;
+      if (cancelled || checking) return;
+      if (++attempts > 20) {
+        window.clearInterval(pollTimer);
+        setAwaitingPayment(true);
+        return;
+      }
+      checking = true;
       setIsJoiningAfterCheckout(true);
 
       try {
@@ -106,19 +114,41 @@ export default function Auth() {
           const checkout = await licensingService.getStudentCheckoutStatus(
             checkoutSessionId,
           );
-          if (checkout.status !== "completed" || cancelled) return;
+          if (cancelled) return;
+          if (checkout.status === "failed") {
+            cancelled = true;
+            window.clearInterval(pollTimer);
+            setIsJoiningAfterCheckout(false);
+            setJoinErrorCode("PAYMENT_FAILED");
+            setJoinError("Payment did not complete. Open your classroom invitation to try again.");
+            return;
+          }
+          if (checkout.status !== "completed") return;
         }
 
         await attemptJoin();
       } catch (error) {
+        const code = (error as { response?: { data?: { code?: string } } }).response?.data
+          ?.code;
+        if (code === "ENROLLMENT_ENDED" || code === "CLASSROOM_CLOSED") {
+          cancelled = true;
+          setIsJoiningAfterCheckout(false);
+          setJoinErrorCode(code);
+          setJoinError(
+            "This classroom is no longer accepting enrollment. Your paid pass stays on your account. Contact SCALE to request a refund.",
+          );
+          return;
+        }
         // Keep polling: this also lets a paid checkout recover if the original
         // webhook delivery was delayed or failed.
         console.warn("Waiting for checkout confirmation:", error);
+      } finally {
+        checking = false;
       }
     };
 
-    void checkCheckout();
     const pollTimer = window.setInterval(() => void checkCheckout(), 3000);
+    void checkCheckout();
 
     return () => {
       cancelled = true;
@@ -310,6 +340,17 @@ export default function Auth() {
                     </div>
                   </div>
                 </div>
+              </div>
+            ) : awaitingPayment ? (
+              <div role="status">
+                <h1 className="heading-lg mb-2">Waiting for payment confirmation</h1>
+                <p className="text-text-muted mb-4">
+                  Some payments take longer. You can return to this page later to check
+                  your payment. Please avoid purchasing another pass while you wait.
+                </p>
+                <button className="btn-outline" onClick={() => window.location.reload()}>
+                  Check again
+                </button>
               </div>
             ) : joinError ? (
               <>

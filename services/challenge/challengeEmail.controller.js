@@ -34,12 +34,11 @@ const handler = (fn) => async (req, res) => {
         : ["ValidationError", "CastError"].includes(error.name)
           ? 400
           : 500);
-    res
-      .status(status)
-      .json({
-        error:
-          status === 500 ? "Unable to process challenge emails" : error.message,
-      });
+    res.status(status).json({
+      code: error.code,
+      details: error.details,
+      error: status === 500 ? "Unable to process challenge emails" : error.message,
+    });
     if (status === 500) console.error("Challenge email error:", error);
   }
 };
@@ -104,6 +103,11 @@ exports.schedule = handler(async (req, res, challenge, classroom) => {
     service.fail("Submissions are closed", 409);
   const timezone = classroom.automationSettings?.timezone || "America/Chicago";
   const sendAt = service.parseTime(req.body.localTime, timezone);
+  require("../classroom/lifecycle").warnSchedule(
+    classroom,
+    { sendAt },
+    req.body.confirmClosureAt,
+  );
   if (
     challenge.publishMode === "SCHEDULED" &&
     challenge.publishAt &&

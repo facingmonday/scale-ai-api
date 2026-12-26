@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import { ClassroomNotice } from "../ClassroomStatus";
 import Header from "./Header";
 import Footer from "./Footer";
 import FloatingChat from "../AIComponents/FloatingChat";
@@ -37,6 +38,7 @@ const BasicLayout: React.FC<Props> = ({ children, constrainWidth = false }: Prop
             margin: isSmallScreen ? "0px 10px 20px 10px" : "0px 20px 20px 20px",
           }}
         >
+          <ClassroomNotice />
           {children}
         </main>
       </div>

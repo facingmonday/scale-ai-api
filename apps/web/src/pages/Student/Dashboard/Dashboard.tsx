@@ -23,6 +23,7 @@ import { useGlobalContext } from "../../../context/GlobalContext";
 import { useUser } from "@clerk/clerk-react";
 import challengeService from "../../../services/challenge";
 import enrollmentService from "../../../services/enrollment";
+import { ClassroomStatus } from "@/components/ClassroomStatus";
 import classroomService from "../../../services/classroom";
 import licensingService from "../../../services/licensing";
 import profileService from "../../../services/profile";
@@ -74,7 +75,9 @@ const Dashboard: React.FC = () => {
   }, [currentScenarioData]);
 
   const showAlert =
-    shouldShowAlert && currentScenarioData?.challengeId !== dismissedScenarioId;
+    activeClassroom?.lifecycle?.status !== "closed" &&
+    shouldShowAlert &&
+    currentScenarioData?.challengeId !== dismissedScenarioId;
 
   const deadline = currentScenarioData?.challenge ? dueAt(currentScenarioData.challenge) : null;
   const scenarioDeadline = deadline ? new Date(deadline) : null;
@@ -293,7 +296,8 @@ const Dashboard: React.FC = () => {
     setJoiningClassroomId(classroomId);
     try {
       globalContext?.setIsLoading(true);
-      await enrollmentService.joinClass(classroomId);
+      if (!enrolledClassroomIds.has(classroomId))
+        await enrollmentService.joinClass(classroomId);
       await setNewActiveClassroom(classroom);
       globalContext?.setIsLoading(false);
     } catch (err) {
@@ -453,7 +457,8 @@ const Dashboard: React.FC = () => {
                       const scenarioData = studentScenarios[cid];
 
                       const shopName = profileData?.shopName || "Not Set Up Yet";
-                      const hasActiveScenario = Boolean(scenarioData?.challenge);
+                      const hasActiveScenario =
+                        cls.lifecycle?.status !== "closed" && Boolean(scenarioData?.challenge);
                       const activeScenarioTitle = scenarioData?.challenge?.title || "No Active Challenge";
 
                       const cashBalance = profileData?.currentDetails?.cashBalance;
@@ -468,11 +473,7 @@ const Dashboard: React.FC = () => {
                               <h3 className="text-lg font-bold text-text-primary group-hover:text-brand-teal transition-colors">
                                 {cls.name}
                               </h3>
-                              {cls.isActive ? (
-                                <span className="badge badge-success px-2 py-0.5 text-xs rounded-full">Active</span>
-                              ) : (
-                                <span className="badge bg-ui-muted text-text-secondary px-2 py-0.5 text-xs rounded-full">Inactive</span>
-                              )}
+                              <ClassroomStatus room={cls} />
                             </div>
                             {cls.description && (
                               <p className="text-sm text-text-muted line-clamp-1">{cls.description}</p>
@@ -492,11 +493,11 @@ const Dashboard: React.FC = () => {
                                 </span>
                               )}
 
-                              <span className="flex items-center gap-1.5 bg-ui-surface-hover px-2.5 py-1 rounded-md">
+                              {cls.lifecycle?.status!=="closed" && <span className="flex items-center gap-1.5 bg-ui-surface-hover px-2.5 py-1 rounded-md">
                                 <i className="pi pi-play text-brand-blue" />
                                 {scenarioData?.challenge && <DueDate challenge={scenarioData.challenge} zone={cls.automationSettings?.timezone} />}
                                 Active Challenge: <strong className="text-text-primary">{activeScenarioTitle}</strong>
-                              </span>
+                              </span>}
 
                               {hasActiveScenario && <CompletionBadge data={scenarioData?.submissionStatus} />}
                             </div>
@@ -508,9 +509,10 @@ const Dashboard: React.FC = () => {
                               disabled={joiningClassroomId === cid}
                               className="btn-teal py-1.5 px-4 text-sm font-medium whitespace-nowrap"
                             >
-                              {joiningClassroomId === cid ? "Entering..." : "Enter Class"}
+                              {joiningClassroomId === cid ? "Entering..." : cls.lifecycle?.status === "closed" ? "Review class" : "Enter Class"}
                             </button>
                             <button
+                              hidden={cls.lifecycle?.status === "closed"}
                               onClick={() => void handleLeaveClassroom(cls)}
                               disabled={leavingClassroomId === cid}
                               className="btn-outline py-1.5 px-4 text-sm font-medium whitespace-nowrap"
@@ -550,15 +552,15 @@ const Dashboard: React.FC = () => {
                         >
                           <div className="space-y-1">
                             <div className="flex items-center gap-2">
-                              <h3 className="font-semibold text-text-primary">{classroom.name}</h3>
-                              {classroom.isActive ? (
-                                <span className="badge badge-success px-2 py-0.5 text-xs rounded-full">Active</span>
-                              ) : (
-                                <span className="badge bg-ui-muted text-text-secondary px-2 py-0.5 text-xs rounded-full">Inactive</span>
-                              )}
+                              <h3 className="font-semibold text-text-primary">
+                                {classroom.name}
+                              </h3>
+                              <ClassroomStatus room={classroom} />
                             </div>
                             {classroom.description && (
-                              <p className="text-xs text-text-muted line-clamp-2">{classroom.description}</p>
+                              <p className="text-xs text-text-muted line-clamp-2">
+                                {classroom.description}
+                              </p>
                             )}
                             {joinHint && (
                               <p className="text-xs text-brand-blue font-medium mt-1">

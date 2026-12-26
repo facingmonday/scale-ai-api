@@ -1,3 +1,4 @@
+import { confirmSchedule } from "./closureConflict";
 import axios from "axios";
 import TokenHandler from "./base";
 import { API_HOST, API_VERSION } from "../config";
@@ -18,7 +19,7 @@ async function request<T>(
     url: `${API_HOST}/${API_VERSION}/admin/challenges/${id}/${path}`,
     data,
     headers: await TokenHandler.getHeaders(),
-  });
+  }).catch(confirmSchedule);
   return response.data.data as T;
 }
 export default {

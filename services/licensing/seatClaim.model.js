@@ -438,13 +438,6 @@ seatClaimSchema.statics.claimSeatOrRequireCheckout = async function ({
 
   const joinPolicy = classroom.joinPolicy || "invite_link";
 
-  assertJoinPolicyAllowed({
-    classroom,
-    organization,
-    joinPolicy,
-    joinSource,
-  });
-
   const lookupEmail = studentEmail || this.getPrimaryEmail(member);
   let rosterSeat = null;
 
@@ -456,7 +449,7 @@ seatClaimSchema.statics.claimSeatOrRequireCheckout = async function ({
     );
   }
 
-  if (!rosterSeat && studentId) {
+  if (!rosterSeat && studentId && !require("./enrollmentWindow").expired(classroom)) {
     rosterSeat = await RosterSeat.findOne({
       classroomId: classroom._id,
       organization: organization._id,
@@ -464,6 +457,15 @@ seatClaimSchema.statics.claimSeatOrRequireCheckout = async function ({
       status: "reserved",
     });
   }
+
+  const reservedAfterDeadline =
+    !!rosterSeat && require("./enrollmentWindow").expired(classroom);
+  assertJoinPolicyAllowed({
+    classroom,
+    organization,
+    joinPolicy,
+    joinSource: reservedAfterDeadline ? "invite_link" : joinSource,
+  });
 
   assertRosterAccessAllowed({
     classroom,

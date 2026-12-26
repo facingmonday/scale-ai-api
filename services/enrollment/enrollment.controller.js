@@ -376,6 +376,7 @@ exports.leaveClass = async function (req, res) {
       return res.status(404).json({ error: "Class not found" });
     }
 
+    require("../licensing/enrollmentWindow").requireOpen(classDoc);
     const { seatRelease } = await Enrollment.leaveClassroom({
       classroomId,
       userId,
@@ -455,7 +456,7 @@ exports.transferStudent = async function (req, res) {
  */
 exports.getMyClasses = async function (req, res) {
   const clerkUserId = req.clerkUser.id;
-  const organizationId = req.organization.id;
+  const organizationId = req.organization._id;
 
   const member = await Member.findOne({ clerkUserId });
   if (!member) {
@@ -466,7 +467,8 @@ exports.getMyClasses = async function (req, res) {
   const enrollments = await Enrollment.find({
     userId: member._id,
     isRemoved: false,
-  }).populate("classroomId");
+    organization: organizationId,
+  });
 
   const enrolledClassIds = enrollments.map((e) => e.classroomId);
 
@@ -495,7 +497,11 @@ exports.getMyClasses = async function (req, res) {
     };
   });
 
-  res.json({ success: true, data: enrichedClassrooms });
+  const admin = req.user.getOrganizationMembership?.(req.organization)?.role === "org:admin";
+  res.json({
+    success: true,
+    data: require("../classroom/learnerAccess").list(enrichedClassrooms, admin),
+  });
 };
 
 /**

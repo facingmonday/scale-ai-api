@@ -201,6 +201,7 @@ test("student challenge and shared authentication serialization strip teacher gr
           gradingSettings: { defaultChallengePoints: 5 },
         }),
       },
+      enrollment: { role: "member" },
       classroomRole: "member",
     },
     res,

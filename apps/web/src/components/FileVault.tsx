@@ -42,7 +42,7 @@ interface VaultFile {
   name: string;
   title: string;
   type: string;
-  url: string;
+  downloadable?: boolean;
   mimeType?: string;
   fileSize?: number;
   bucket?: string;
@@ -154,6 +154,7 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
   const [students, setStudents] = useState<StudentOption[]>([]);
 
   const classroomId = activeClassroom?._id ?? null;
+  const readOnly = role !== "admin" && activeClassroom?.lifecycle?.status === "closed";
   const visibilities = ["all", "everyone", "teachers", "student"];
 
   // Fetch folders and tags metadata (used by initial load and after create/delete)
@@ -270,8 +271,11 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
     if (file.payload && file.payload.slideOutline && file.payload.slideOutline.length > 0) {
       setSelectedReport(file);
       setCurrentSlideIndex(0);
-    } else if (file.url) {
-      window.open(file.url, "_blank");
+    } else if (file.downloadable && classroomId) {
+      void vaultService.downloadFile(classroomId,file._id,file.name || file.title)
+        .catch(()=>toast.error("File unavailable. Check your classroom access."));
+    } else {
+      toast.error("This file needs to be restored by your instructor.");
     }
   };
 
@@ -778,10 +782,10 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
   return (
     <div
       className="relative min-h-[400px]"
-      onDragEnter={handleDragEnter}
+      onDragEnter={readOnly ? undefined : handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
+      onDrop={readOnly ? e=>e.preventDefault() : handleDrop}
     >
       {isDragging && (
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-slate-950/70 backdrop-blur-xs border-2 border-dashed border-brand-teal rounded-xl transition-all duration-200 pointer-events-none">
@@ -827,6 +831,7 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
             </>
           )}
           <button
+            disabled={readOnly}
             onClick={() => setShowUploadDialog(true)}
             className="btn-teal text-sm font-semibold rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm"
           >
@@ -1014,7 +1019,7 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
                         </div>
 
                         {/* File attachment block */}
-                        {file.url && file.type !== "report" ? (
+                        {file.downloadable && file.type !== "report" ? (
                           <div className="p-3 bg-ui-surface rounded-lg flex items-center justify-between border border-ui-border text-xs mb-3">
                             <span className="text-text-primary truncate font-mono max-w-[150px]" title={file.name}>
                               {file.name}
@@ -1073,7 +1078,7 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
                           </span>
                         ) : (
                           <span className="flex items-center gap-1 font-medium text-brand-teal">
-                            <i className="pi pi-file" /> View File
+                            <i className="pi pi-file" /> Download file
                           </span>
                         )}
 
@@ -1091,7 +1096,7 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
                               <i className="pi pi-clone" />
                             </button>
                           )}
-                          {(role === "admin" || file.createdBy === user?.id) && (
+                          {!readOnly && (role === "admin" || file.createdBy === user?.id) && (
                             <button
                               onClick={(e) => handleDeleteFile(e, file._id)}
                               className="p-1 hover:text-red-400 text-text-muted transition-colors cursor-pointer"

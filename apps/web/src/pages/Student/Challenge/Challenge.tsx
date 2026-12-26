@@ -233,6 +233,7 @@ const ScenarioPage: React.FC = () => {
         const isReadOnlyView =
           !scenarioData?.isPublished ||
           !!scenarioData?.isClosed ||
+          classroom?.lifecycle?.status === "closed" ||
           !!scenarioData?.isLockedForStudents;
         const hasExistingSubmission = !!scenarioData?.decision;
         const submissionDefsForForm = submissionDefs.filter((def) =>
@@ -397,7 +398,7 @@ const ScenarioPage: React.FC = () => {
 
   const handleSubmit = async () => {
     if (!id || isLoading || isLoadingStore || operationInProgress.current || !challenge || !profile ||
-        !challenge.isPublished || isChallengeLockedForStudents(challenge)) {
+        activeClassroom?.lifecycle?.status==="closed" || !challenge.isPublished || isChallengeLockedForStudents(challenge)) {
       if (!profile) {
         globalContext?.showToast?.(
           "You must create a store before submitting",
@@ -547,7 +548,8 @@ const ScenarioPage: React.FC = () => {
     !!decision && !challenge?.completedByStudent;
 
   const hasSubmission = !!challenge?.completedByStudent;
-  const challengeLocked = isChallengeLockedForStudents(challenge);
+  const challengeLocked =
+    activeClassroom?.lifecycle?.status === "closed" || isChallengeLockedForStudents(challenge);
   const isReadOnly =
     !challenge?.isPublished ||
     challengeLocked;

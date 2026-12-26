@@ -30,6 +30,14 @@ async function fixture() {
   const organization = id(),
     classroomId = id(),
     userId = id();
+  await require("../classroom/classroom.model").create({
+    _id: classroomId,
+    name: "Activity class",
+    ownership: id(),
+    organization,
+    createdBy: "teacher",
+    updatedBy: "teacher",
+  });
   await Enrollment.create({
     organization,
     classroomId,

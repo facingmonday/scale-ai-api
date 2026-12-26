@@ -100,9 +100,24 @@ const {
  *             schema:
  *               $ref: '#/components/schemas/Profile'
  */
-router.post("/student/profile", requireMemberAuth(), controller.createStore);
-router.put("/student/profile", requireMemberAuth(), controller.updateStore);
-router.get("/student/profile", requireMemberAuth(), controller.getStore);
+router.post(
+  "/student/profile",
+  requireMemberAuth(),
+  require("../classroom/learnerAccess").guard("classroom"),
+  controller.createStore,
+);
+router.put(
+  "/student/profile",
+  requireMemberAuth(),
+  require("../classroom/learnerAccess").guard("classroom"),
+  controller.updateStore,
+);
+router.get(
+  "/student/profile",
+  requireMemberAuth(),
+  require("../classroom/learnerAccess").guard("classroom"),
+  controller.getStore,
+);
 
 // Admin routes - require org:admin role
 /**

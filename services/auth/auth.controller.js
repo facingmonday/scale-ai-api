@@ -30,6 +30,14 @@ exports.me = async function (req, res, next) {
       });
     }
 
+    if (
+      req.activeClassroom &&
+      membership.role !== "org:admin" &&
+      (!req.enrollment || require("../classroom/lifecycle").hidden(req.activeClassroom))
+    ) {
+      req.activeClassroom = null;
+      req.classroomRole = null;
+    }
     const routes = getUsersRoutes({
       activeClassroom: req.activeClassroom,
       orgRole: membership.role,
@@ -48,6 +56,7 @@ exports.me = async function (req, res, next) {
 
       activeClassroomResponse = {
         ...req.activeClassroom.toObject(),
+        lifecycle: require("../classroom/lifecycle").state(req.activeClassroom),
         variableDefinitions,
         metricDefinitions,
         role: req.classroomRole,
@@ -137,6 +146,10 @@ exports.setActiveClassroom = async function (req, res, next) {
       });
     }
 
+    if (enrollment.role !== "admin" && require("../classroom/lifecycle").hidden(classroom))
+      return res
+        .status(403)
+        .json({ error: "This classroom is closed.", code: "CLASSROOM_CLOSED" });
     const [variableDefinitions, metricDefinitions] = await Promise.all([
       Classroom.getAllVariableDefinitionsForClassroom(classroomId),
       Classroom.getAllMetricDefinitionsForClassroom(classroomId),
@@ -172,6 +185,7 @@ exports.setActiveClassroom = async function (req, res, next) {
       message: "Active classroom set successfully",
       activeClassroom: {
         _id: classroom._id,
+        lifecycle: require("../classroom/lifecycle").state(classroom),
         name: classroom.name,
         startingCapital: classroom.startingCapital,
         operatingDefaults: classroom.operatingDefaults,

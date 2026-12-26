@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { useGlobalContext } from "../../../context/GlobalContext";
 import classroomService from "../../../services/classroom";
+import { Allowance } from "@/components/ClassroomStatus";
 import ClassroomCard from "../../../components/ClassroomCard";
 import type { ClassroomWithVirtuals } from "../../../types/classroom";
 import BasicLayout from "../../../components/Layouts/BasicLayout";
@@ -229,7 +230,7 @@ const Classrooms = () => {
             </div>
           </div>
 
-          {billing?.classroomCapacity?.allowed === false && <p role="status">Your organization has reached its active classroom limit. Contact support to add another classroom.</p>}
+          <Allowance capacity={billing?.classroomCapacity}/>
           {/* Empty State */}
           {classrooms.length === 0 ? (
             <div className="card text-center py-12">

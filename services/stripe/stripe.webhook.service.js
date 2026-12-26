@@ -15,7 +15,7 @@ function verifyWebhookSignature(rawBody, signature) {
   return stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
 }
 
-async function processCheckoutSessionCompleted(session) {
+async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
   const sessionId = session.id;
   const metadata = session.metadata || {};
   const type = metadata.type;
@@ -130,7 +130,10 @@ async function processCheckoutSessionCompleted(session) {
       );
     }
 
-    const classroom = await Classroom.findById(classroomId);
+    const classroom = await Classroom.findOne({
+      _id: classroomId,
+      organization: organizationId,
+    }).select("+closureHistory");
     if (!classroom) {
       throw new Error(
         `Classroom not found for student seat checkout: ${classroomId}`,
@@ -144,48 +147,58 @@ async function processCheckoutSessionCompleted(session) {
       );
     }
 
+    const startedAt =
+      metadata.checkoutStartedAt ||
+      (session.created && new Date(session.created * 1000));
+    const receipt = {
+      stripeSessionId: sessionId,
+      paidClassroomId: classroomId,
+      startedAt,
+      paidAt,
+    };
+    const eligible =
+      await require("../licensing/enrollmentWindow").paymentAllowed(
+        classroom,
+        member,
+        startedAt,
+        paidAt,
+      );
     const existingClaim = await SeatClaim.findActiveClaim(
       classroomId,
       purchaserUserId,
     );
-    if (existingClaim) {
-      result = { claim: existingClaim, alreadyClaimed: true };
-    } else {
-      const reusableClaim = await SeatClaim.findReusableStudentClaim({
-        organizationId,
-        userId: purchaserUserId,
-      });
-
-      if (reusableClaim) {
-        const repointed = await SeatClaim.repointStudentClaim({
-          claim: reusableClaim,
-          classroom,
-          member,
-          rosterSeat: null,
-          updatedBy: "stripe_webhook",
-        });
-        repointed.metadata = {
-          ...(repointed.metadata || {}),
-          stripeSessionId: sessionId,
-        };
-        await repointed.save();
-        result = { claim: repointed, reused: true };
-      } else {
-        const claim = new SeatClaim({
-          classroomId,
-          userId: purchaserUserId,
-          source: "stripe_student",
-          organization: organizationId,
-          createdBy: "stripe_webhook",
-          updatedBy: "stripe_webhook",
-          metadata: {
-            stripeSessionId: sessionId,
+    // One new payment always buys one pass. A prior held pass belongs to
+    // its original payment and can be reused later without another charge.
+    // The checkout record ID is stable across webhooks and browser retries.
+    const claimScope = {
+      _id: processingRecord._id,
+      organization: organizationId,
+      userId: purchaserUserId,
+    };
+    const status = eligible && !existingClaim ? "active" : "held";
+    let claim;
+    try {
+      claim = await SeatClaim.findOneAndUpdate(
+        claimScope,
+        {
+          $setOnInsert: {
+            classroomId,
+            source: "stripe_student",
+            status,
+            metadata: receipt,
+            createdBy: "stripe_webhook",
+            updatedBy: "stripe_webhook",
           },
-        });
-        await claim.save();
-        result = { claim };
-      }
+        },
+        { upsert: true, new: true },
+      );
+    } catch (error) {
+      if (error.code !== 11000) throw error;
+      // A different payment may have claimed the same classroom first.
+      claim = await SeatClaim.findOne(claimScope);
+      if (!claim) throw error;
     }
+    result = { claim, held: claim.status === "held" };
   } else {
     throw new Error(`Unknown Stripe checkout type: ${type}`);
   }
@@ -205,10 +218,57 @@ async function processCheckoutSessionCompleted(session) {
   return { duplicate: false, type, record, ...result };
 }
 
+// A late or replayed failure must never replace a successful fulfillment.
+// A later paid confirmation can still promote this receipt to completed.
+async function recordPaymentFailure(session, at) {
+  const { type, organizationId, purchaserUserId, classroomId, quantity } =
+    session.metadata || {};
+  if (
+    !session.id ||
+    !organizationId ||
+    !purchaserUserId ||
+    !["student_seat", "org_seats"].includes(type) ||
+    session.payment_status !== "unpaid"
+  )
+    return { ignored: true };
+  await StripeCheckoutRecord.init();
+  await StripeCheckoutRecord.updateOne(
+    { stripeSessionId: session.id },
+    {
+      $setOnInsert: {
+        type,
+        organization: organizationId,
+        purchaserUserId,
+        classroomId: classroomId || undefined,
+        quantity: type === "student_seat" ? 1 : Number(quantity),
+        status: "failed",
+        processedAt: at,
+        createdDate: at,
+        updatedDate: at,
+        metadata: { paymentStatus: "unpaid", failure: "async_payment_failed" },
+        createdBy: "stripe_webhook",
+        updatedBy: "stripe_webhook",
+      },
+    },
+    { upsert: true, timestamps: false },
+  );
+  return { received: true };
+}
+
 async function handleStripeWebhookEvent(event) {
   switch (event.type) {
+    case "checkout.session.async_payment_failed":
+      return recordPaymentFailure(
+        event.data.object,
+        new Date(event.created * 1000),
+      );
     case "checkout.session.completed":
-      return processCheckoutSessionCompleted(event.data.object);
+    case "checkout.session.async_payment_succeeded":
+      if (event.data.object.payment_status !== "paid") return { ignored: true };
+      return processCheckoutSessionCompleted(
+        event.data.object,
+        event.created ? new Date(event.created * 1000) : new Date(),
+      );
     default:
       return { ignored: true, type: event.type };
   }

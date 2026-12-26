@@ -130,8 +130,18 @@ async function createOrgCheckout(quantity: number): Promise<{
   return response.data.data;
 }
 
+type CheckoutStatus = "pending" | "completed" | "failed";
+
+async function getOrgCheckoutStatus(sessionId: string): Promise<CheckoutStatus> {
+  const response = await axios.get(
+    `${API_HOST}/${API_VERSION}/licensing/org/checkout-status`,
+    { params: { sessionId }, headers: await TokenHandler.getHeaders() },
+  );
+  return response.data.data.status;
+}
+
 async function getStudentCheckoutStatus(sessionId: string): Promise<{
-  status: "pending" | "completed";
+  status: CheckoutStatus;
   paymentStatus: string;
   processedAt?: string | null;
 }> {
@@ -218,6 +228,7 @@ const licensingService = {
   createStudentCheckout,
   createOrgCheckout,
   getStudentCheckoutStatus,
+  getOrgCheckoutStatus,
   getStudentAccess,
   getSeatReservations,
   createSeatReservation,

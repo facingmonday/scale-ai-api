@@ -67,6 +67,7 @@ function handler(action) {
               ? "Unable to complete the wizard request. Please try again."
               : error.message,
           code: error.code,
+          details: error.details,
         });
     } finally {
       res.off("close", onClose);

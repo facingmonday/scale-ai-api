@@ -1,10 +1,19 @@
 import type { ClassroomWithVirtuals } from "@/types/classroom";
 import type { JoinPolicy } from "@/types/licensing";
 
+function enrollmentEnded(room: ClassroomWithVirtuals) {
+  return (
+    !!room.lifecycle?.enrollmentEndsAt &&
+    Date.parse(room.lifecycle.enrollmentEndsAt) <= Date.now()
+  );
+}
+
 export function canSelfJoinFromClassList(
   classroom: ClassroomWithVirtuals
 ): boolean {
-  if (classroom.isActive === false) return false;
+  if (classroom.isActive === false || classroom.lifecycle?.status === "closed") return false;
+  if (enrollmentEnded(classroom))
+    return !!classroom.canClaimReservation && classroom.joinPolicy !== "closed";
   const policy: JoinPolicy = classroom.joinPolicy || "invite_link";
   return policy === "open";
 }
@@ -14,7 +23,9 @@ export function getClassListJoinHint(
   isEnrolled: boolean
 ): string | null {
   if (isEnrolled) return null;
-  if (classroom.isActive === false) {
+  if (enrollmentEnded(classroom) && !classroom.canClaimReservation)
+    return "Enrollment has ended.";
+  if (classroom.isActive === false || classroom.lifecycle?.status === "closed") {
     return "This class is closed to new enrollments.";
   }
 

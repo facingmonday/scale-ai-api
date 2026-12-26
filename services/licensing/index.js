@@ -60,6 +60,12 @@ router.get(
   requireMemberAuth(),
   controller.getStudentCheckoutStatus,
 );
+router.get(
+  "/org/checkout-status",
+  requireAuth(),
+  checkRole("org:admin"),
+  controller.getOrgCheckoutStatus,
+);
 
 /**
  * @openapi

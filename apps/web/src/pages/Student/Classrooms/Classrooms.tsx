@@ -71,7 +71,18 @@ const Classrooms = () => {
 
       // Show all org classrooms; we'll display an "Enrolled" badge for ones
       // already in the user's classes.
-      setOrgClassrooms(allOrgClassrooms);
+      setOrgClassrooms(
+        [
+          ...enrolledClassrooms,
+          ...allOrgClassrooms.filter(
+            (r: ClassroomWithVirtuals) => !enrolledIds.includes(r._id),
+          ),
+        ].sort(
+          (a, b) =>
+            Number(a.lifecycle?.status === "closed") -
+            Number(b.lifecycle?.status === "closed"),
+        ),
+      );
     } catch (err) {
       console.error("Failed to fetch classrooms:", err);
       const errorMessage =
@@ -103,7 +114,8 @@ const Classrooms = () => {
       globalContext?.setIsLoading(true);
 
       // Join the classroom (enrolls as member)
-      await enrollmentService.joinClass(classroomId);
+      if (!enrolledClassroomIds.has(classroomId))
+        await enrollmentService.joinClass(classroomId);
 
       // Set as active classroom
       await setNewActiveClassroom(classroom);
