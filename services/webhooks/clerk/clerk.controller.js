@@ -77,7 +77,7 @@ const convertClerkOrgToOrgData = (clerkOrg) => {
   return {
     clerkOrganizationId: clerkOrg.id,
     name: clerkOrg.name,
-    slug: clerkOrg.slug,
+    slug: clerkOrg.private_metadata?.scaleSchoolSlug || clerkOrg.slug || clerkOrg.id,
     imageUrl: clerkOrg.image_url,
     maxAllowedMemberships: clerkOrg.max_allowed_memberships,
     adminDeleteEnabled: clerkOrg.admin_delete_enabled,

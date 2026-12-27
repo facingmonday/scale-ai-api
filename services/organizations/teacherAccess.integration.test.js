@@ -433,7 +433,9 @@ test("spring schools isolate teaching, support sessions and funding", async (t) 
       assert.equal(input.createdBy, undefined);
       assert.equal(input.publicMetadata.public, false);
       assert.equal(input.privateMetadata.scaleWorkspace, "spring-test");
-      assert.equal(input.slug, "south-campus-spring-test");
+      assert.equal(input.slug, undefined);
+      assert.equal(input.privateMetadata.scaleSchoolSlug, "south-campus-spring-test");
+      assert.equal(response.body.data.slug, "south-campus-spring-test");
       await call(
         support,
         "post",

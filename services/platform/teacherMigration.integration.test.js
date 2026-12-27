@@ -64,6 +64,8 @@ function fixture() {
         offset,
       ),
     createOrganization: async (data) => {
+      assert.equal(data.slug, undefined);
+      assert.ok(data.privateMetadata.scaleSchoolSlug);
       const org = { ...data, id: "org_new" + orgs.length };
       orgs.push(org);
       return org;

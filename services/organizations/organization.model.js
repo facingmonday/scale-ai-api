@@ -134,7 +134,7 @@ organizationSchema.statics.ensureByClerkId = async function (clerkOrganizationId
   const organizationData = {
     clerkOrganizationId: clerkOrg.id,
     name: clerkOrg.name,
-    slug: clerkOrg.slug,
+    slug: clerkOrg.privateMetadata?.scaleSchoolSlug || clerkOrg.slug || clerkOrg.id,
     imageUrl: clerkOrg.imageUrl,
     maxAllowedMemberships: clerkOrg.maxAllowedMemberships || 1000,
     adminDeleteEnabled: clerkOrg.adminDeleteEnabled !== false,

@@ -93,11 +93,12 @@ router.post(
       throw fail("School already exists.", 409);
     const org = await clerkClient.organizations.createOrganization({
       name: input.name,
-      slug,
       maxAllowedMemberships: 0,
       publicMetadata: { public: false },
       privateMetadata: {
         scaleWorkspace: process.env.SCALE_WORKSPACE_ID || "local",
+        // The Clerk instance may have custom organization slugs disabled.
+        scaleSchoolSlug: slug,
       },
     });
     // The creation webhook can arrive before the API response.
@@ -106,7 +107,7 @@ router.post(
       {
         $set: {
           ...input,
-          slug: org.slug || slug,
+          slug,
           privateMetadata: org.privateMetadata,
           publicMetadata: { public: false },
         },

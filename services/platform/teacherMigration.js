@@ -107,7 +107,12 @@ async function migrate({ api, plan, workspace, database, ledger, saveSchool }) {
       "school";
     school.slug =
       base + "-" + workspace + "-" + source.id.slice(4).toLowerCase();
-    if (!school.target && organizations.some((o) => o.slug === school.slug))
+    if (
+      !school.target &&
+      organizations.some(
+        (o) => o.privateMetadata?.scaleSchoolSlug === school.slug,
+      )
+    )
       throw Error("School slug already in use");
   }
   let transferred = 0;
@@ -122,12 +127,12 @@ async function migrate({ api, plan, workspace, database, ledger, saveSchool }) {
         if (!target)
           target = await api.createOrganization({
             name: school.name,
-            slug: school.slug,
             maxAllowedMemberships: 0,
             publicMetadata: { public: false },
             privateMetadata: {
               scaleWorkspace: workspace,
               scaleSourceOrganization: school.source,
+              scaleSchoolSlug: school.slug,
             },
           });
         if (
@@ -215,7 +220,10 @@ async function migrateConfiguredTeachers(connection) {
         {
           $setOnInsert: {
             name: school.name,
-            slug: school.slug,
+            slug:
+              school.privateMetadata.scaleSchoolSlug ||
+              school.slug ||
+              school.id,
             publicMetadata: { public: false },
             privateMetadata: school.privateMetadata,
             fundingMode: "shared",
