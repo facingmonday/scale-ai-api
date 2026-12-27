@@ -8,14 +8,18 @@ exports.download = async function (req, res, next) {
       ...access.visible(req),
       _id: req.params.id,
     }).lean();
-    if (!file?.key) return res.status(404).json({ error: "File not available" });
+    if (!file?.key)
+      return res.status(404).json({ error: "File not available" });
     res.attachment(file.name || file.fileName || "download");
     res.set({
       "Cache-Control": "private, no-store",
       "X-Content-Type-Options": "nosniff",
       "Content-Type": "application/octet-stream",
     });
-    const stream = storage.readVaultFile(file.bucket || process.env.SPACES_BUCKET, file.key);
+    const stream = storage.readVaultFile(
+      file.bucket || process.env.SPACES_BUCKET,
+      file.key,
+    );
     stream.on("error", () => {
       if (res.headersSent) return res.destroy();
       res.removeHeader("Content-Disposition");
@@ -54,8 +58,20 @@ exports.get = async function (req, res, next) {
     }
 
     const files = await FileModel.find(query)
-      .populate("tags")
-      .populate("folder")
+      .populate({
+        path: "tags",
+        match: {
+          classroomId: req.activeClassroom._id,
+          organization: req.organization._id,
+        },
+      })
+      .populate({
+        path: "folder",
+        match: {
+          classroomId: req.activeClassroom._id,
+          organization: req.organization._id,
+        },
+      })
       .populate("userId", "firstName lastName")
       .sort({ createdDate: -1 })
       .lean();
@@ -67,6 +83,39 @@ exports.get = async function (req, res, next) {
   }
 };
 
+async function validReferences(file, req) {
+  const scope = {
+    organization: req.organization._id,
+    classroomId: req.activeClassroom._id,
+  };
+  if (
+    file.folder &&
+    !(await require("../folders/folders.model").exists({
+      ...scope,
+      _id: file.folder,
+    }))
+  )
+    return false;
+  if (file.tags?.length) {
+    const count = await require("../tags/tags.model").countDocuments({
+      ...scope,
+      _id: { $in: file.tags },
+    });
+    if (count !== new Set(file.tags.map(String)).size) return false;
+  }
+  if (file.visibility === "student")
+    return (
+      !!file.userId &&
+      !!(await require("../enrollment/enrollment.model").exists({
+        ...scope,
+        userId: file.userId,
+        role: "member",
+        isRemoved: false,
+      }))
+    );
+  return true;
+}
+
 exports.uploadFile = async function (req, res) {
   try {
     const classroomId = req.activeClassroom._id;
@@ -76,8 +125,8 @@ exports.uploadFile = async function (req, res) {
       return res.status(400).json({ error: "No file was uploaded" });
     }
 
-    if (targetLevel === "organization" && req.classroomRole !== "admin")
-      return res.status(403).json({ error: "Instructor access required" });
+    if (targetLevel === "organization")
+      return res.status(403).json({ error: "Classroom access required" });
     const getFileType = (mimetype) => {
       if (mimetype.startsWith("image/")) return "image";
       if (mimetype.startsWith("video/")) return "video";
@@ -109,18 +158,25 @@ exports.uploadFile = async function (req, res) {
       type: getFileType(req.file.mimetype),
       mimeType: req.file.mimetype,
       fileSize: req.file.size || 0,
-      bucket: req.fileData?.bucket || req.file.bucket || process.env.SPACES_BUCKET,
+      bucket:
+        req.fileData?.bucket || req.file.bucket || process.env.SPACES_BUCKET,
       key: req.fileData?.key || req.file.key,
-      folder: targetLevel === "organization" ? null : (folder && folder !== "root" ? folder : null),
-      tags: targetLevel === "organization" ? [] : parsedTags,
+      folder: folder && folder !== "root" ? folder : null,
+      tags: parsedTags,
       visibility: visibility || "everyone",
       userId: visibility === "student" && userId ? userId : null,
-      classroomId: targetLevel === "organization" ? null : classroomId,
+      classroomId,
       organization: req.organization?._id,
       createdBy: req.clerkUser.id,
       updatedBy: req.clerkUser.id,
     });
 
+    if (!(await validReferences(file, req)))
+      return res
+        .status(400)
+        .json({
+          error: "Choose tags, a folder and a recipient from this classroom.",
+        });
     await file.save();
     res.status(201).json({ success: true, data: access.present(file) });
   } catch (error) {
@@ -167,6 +223,12 @@ exports.update = async function (req, res) {
     file.updatedBy = req.clerkUser.id;
     file.updatedDate = new Date();
 
+    if (!(await validReferences(file, req)))
+      return res
+        .status(400)
+        .json({
+          error: "Choose tags, a folder and a recipient from this classroom.",
+        });
     await file.save();
     res.status(200).json({ success: true, data: access.present(file) });
   } catch (error) {
@@ -194,11 +256,15 @@ exports.remove = async function (req, res) {
     const isCreator = file.createdBy === req.clerkUser.id;
 
     if (!isTeacher && !isCreator) {
-      return res.status(403).json({ error: "Unauthorized to delete this file" });
+      return res
+        .status(403)
+        .json({ error: "Unauthorized to delete this file" });
     }
 
     await access.remove(file);
-    res.status(200).json({ success: true, message: "File removed successfully" });
+    res
+      .status(200)
+      .json({ success: true, message: "File removed successfully" });
   } catch (error) {
     console.error("Error removing file:", error);
     res.status(500).json({ error: error.message });
@@ -211,24 +277,18 @@ exports.copy = async function (req, res) {
     const { targetClassroomId } = req.body;
     const sourceClassroomId = req.activeClassroom._id;
     if (req.classroomRole !== "admin")
-      return res.status(403).json({ error: "Instructor access required" });
+      return res.status(403).json({ error: "Classroom access required" });
 
     if (!targetClassroomId) {
       return res.status(400).json({ error: "targetClassroomId is required" });
     }
 
-    // Find source file (allow classroom files or org files from the same organization)
     const file = await FileModel.findOne({
       _id: id,
-      $or: [
-        { classroomId: sourceClassroomId },
-        { classroomId: null, organization: req.organization?._id }
-      ]
+      organization: req.organization._id,
+      classroomId: sourceClassroomId,
     });
-
-    if (!file) {
-      return res.status(404).json({ error: "Source file not found" });
-    }
+    if (!file) return res.status(404).json({ error: "File not found." });
 
     // Validate that target classroom exists and user has admin permissions
     const ClassroomModel = require("../classroom/classroom.model");
@@ -236,10 +296,12 @@ exports.copy = async function (req, res) {
       await ClassroomModel.validateAdminAccess(
         targetClassroomId,
         req.clerkUser.id,
-        req.organization?._id
+        req.organization?._id,
       );
     } catch (err) {
-      return res.status(403).json({ error: "Unauthorized access to target classroom" });
+      return res
+        .status(403)
+        .json({ error: "Unauthorized access to target classroom" });
     }
 
     // Duplicate file document to target classroom (place at root, clear tags)

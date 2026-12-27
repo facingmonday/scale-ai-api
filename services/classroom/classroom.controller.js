@@ -19,12 +19,16 @@ exports.createClass = async function (req, res) {
       templateId,
       billingMode,
       joinPolicy,
-      studentPaysAllowed,
       allowedDomains,
       accessCode,
       allowAnonymousJoin,
     } = req.body;
-    const memberId = req.user._id;
+    let memberId = req.user._id;
+    if (req.platform) {
+      const owner = await require("../platform/staff").approvedTeacher(req.organization,req.body.ownerId);
+      memberId = owner._id;
+      req.auditTarget = String(memberId);
+    }
     const organizationId = req.organization._id;
     const clerkUserId = req.clerkUser.id;
 
@@ -36,11 +40,9 @@ exports.createClass = async function (req, res) {
       return res.status(400).json({ error: "Class name is required" });
     }
 
-    await Classroom.requireCanCreateClassroom({ organization: req.organization });
-
     const ClassroomTemplate = require("../classroomTemplate/classroomTemplate.model");
     const templateQuery = {
-      organization:organizationId, isActive:true,
+      organization:organizationId, isActive:true, ...ClassroomTemplate.visibleTo(clerkUserId),
       ...(templateId ? {_id:templateId} : {key:ClassroomTemplate.GLOBAL_DEFAULT_KEY}),
     };
     let templateToApply = await ClassroomTemplate.findOne(templateQuery);
@@ -64,17 +66,19 @@ exports.createClass = async function (req, res) {
       isActive: true,
       billingMode: billingMode || "student_paid",
       joinPolicy: joinPolicy || "invite_link",
-      studentPaysAllowed: studentPaysAllowed !== false,
+      studentPaysAllowed: true,
       allowedDomains: Array.isArray(allowedDomains) ? allowedDomains : [],
       accessCode: accessCode || "",
       allowAnonymousJoin: allowAnonymousJoin !== false,
+      fundingMode:req.organization.fundingMode || "shared",
       ownership: memberId, // Set ownership to the creator
       organization: organizationId,
       createdBy: clerkUserId,
       updatedBy: clerkUserId,
     });
 
-    await newClassroom.saveWithReservation();
+    await newClassroom.save();
+    req.auditClassroom = newClassroom._id;
 
     // Auto-enroll creator as admin enrollment using Enrollment model
     await Enrollment.enrollUser(
@@ -262,7 +266,6 @@ exports.updateClass = async function (req, res) {
       prompts,
       billingMode,
       joinPolicy,
-      studentPaysAllowed,
       allowedDomains,
       accessCode,
       allowAnonymousJoin,
@@ -300,9 +303,6 @@ exports.updateClass = async function (req, res) {
     }
     if (joinPolicy !== undefined) {
       classroom.joinPolicy = joinPolicy;
-    }
-    if (studentPaysAllowed !== undefined) {
-      classroom.studentPaysAllowed = !!studentPaysAllowed;
     }
     if (allowedDomains !== undefined) {
       classroom.allowedDomains = Array.isArray(allowedDomains)
@@ -404,44 +404,15 @@ exports.updateClass = async function (req, res) {
  */
 exports.getAllClassrooms = async function (req, res) {
   try {
+    const ids = await Enrollment.distinct("classroomId",{
+      organization:req.organization._id,userId:req.user._id,isRemoved:false,
+      role:req.isTeacher ? "admin" : "member"
+    });
     const classrooms = await Classroom.find({
-      organization: req.organization._id,
-    }).populate({
-      path: "ownership",
-      select: "firstName lastName",
-    });
-
-    const admin = req.user.getOrganizationMembership?.(req.organization)?.role === "org:admin";
-    const { list } = require("./learnerAccess");
-    const rooms = list(classrooms, admin);
-    if (!admin) {
-      const enrollment = require("../licensing/enrollmentWindow");
-      const email = req.clerkUser?.emailAddresses?.find(
-        (e) => e.id === req.clerkUser.primaryEmailAddressId,
-      )?.emailAddress;
-      const expiredIds = rooms.filter((r) => enrollment.expired(r)).map((r) => r._id);
-      if (email && expiredIds.length) {
-        const seats = await require("../licensing/rosterSeat.model")
-          .find({
-            classroomId: { $in: expiredIds },
-            organization: req.organization._id,
-            email: email.toLowerCase(),
-            status: "reserved",
-          })
-          .select("classroomId createdDate")
-          .lean();
-        for (const room of rooms)
-          room.canClaimReservation = seats.some(
-            (s) =>
-              String(s.classroomId) === String(room._id) &&
-              s.createdDate < room.enrollmentEndsAt,
-          );
-      }
-    }
-    res.json({
-      success: true,
-      data: admin ? rooms : rooms.filter((r) => r.lifecycle.status !== "closed"),
-    });
+      organization:req.organization._id,
+      ...(!req.platform && {_id:{$in:ids}}),
+    }).populate({path:"ownership",select:"firstName lastName"});
+    res.json({success:true,data:require("./learnerAccess").list(classrooms,req.isTeacher)});
   } catch (error) {
     console.error("Error getting all classrooms:", error);
     res.status(500).json({ error: error.message });
@@ -544,16 +515,16 @@ exports.deleteClass = async function (req, res) {
     const clerkUserId = req.clerkUser.id;
 
     // Validate admin access
-    await Classroom.validateAdminAccess(
+    const room = await Classroom.validateAdminAccess(
       classroomId,
       clerkUserId,
       organizationId,
     );
 
-    // Clear this classroom from any member's activeClassroom before deleting
+    if (!req.platform && String(room.ownership) !== String(req.user._id)) {
+      return res.status(403).json({ error: "Only the classroom owner can delete this classroom." });
+    }
     await Member.clearActiveClassroomForAll(classroomId);
-
-    // Delete classroom and all associated data
     const stats = await Classroom.deleteClassroom(classroomId, organizationId);
 
     res.json({

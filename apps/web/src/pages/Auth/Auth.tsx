@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { SignInButton, SignUpButton, useAuth } from "@clerk/clerk-react";
+import { SignInButton, SignUpButton, useClerk, useAuth } from "@clerk/clerk-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Scale_logo from "../../assets/logos/SCALE_logo.png";
 import joinService from "../../services/join";
@@ -7,6 +7,7 @@ import licensingService from "../../services/licensing";
 
 export default function Auth() {
   const { isLoaded, isSignedIn } = useAuth();
+  const clerk = useClerk();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -37,6 +38,8 @@ export default function Auth() {
     setJoinError(null);
     setJoinErrorCode(null);
     await joinService.join(orgId, classroomId, studentId);
+    await clerk.user?.reload();
+    await clerk.setActive({organization:orgId});
     navigate(`/classrooms/${classroomId}`);
   };
 
@@ -202,16 +205,22 @@ export default function Auth() {
         const checkout = await licensingService.createStudentCheckout(
           classroomId,
           orgId || undefined,
+          studentIdInput.trim() || undefined,
         );
+        if (!checkout) {
+          await attemptJoin(studentIdInput.trim() || undefined);
+          return;
+        }
         window.location.href = checkout.checkoutUrl;
       } catch (e) {
         console.error("Unable to start checkout:", e);
         const response =
           e && typeof e === "object" && "response" in e
             ? (e as {
-                response?: { data?: { error?: string; message?: string } };
+                response?: { data?: { error?: string; message?: string; code?: string } };
               }).response
             : undefined;
+        setJoinErrorCode(response?.data?.code || "PAYMENT_REQUIRED");
         setJoinError(
           response?.data?.error ||
             response?.data?.message ||
@@ -253,9 +262,8 @@ export default function Auth() {
                         You’re one pass away from class
                       </h1>
                       <p className="max-w-xl text-sm leading-6 text-white/80 sm:text-base">
-                        This classroom requires each student to have their own
-                        SCALE Individual Class Pass. Grab yours and get back to
-                        building your pizza shop.
+                        No prepaid seat is available for you in this classroom.
+                        A one-time pass covers every challenge in this class.
                       </p>
 
                       <div className="mt-7 space-y-3">
@@ -426,9 +434,12 @@ export default function Auth() {
             <button className="btn-teal w-full text-black">Sign In</button>
           </SignInButton>
           <SignUpButton mode="redirect" forceRedirectUrl={window.location.href}>
-            <button className="btn-orange w-full text-black">Sign Up</button>
+            <button className="btn-orange w-full text-black">Student Sign Up</button>
           </SignUpButton>
         </div>
+        <p className="text-center text-sm text-white">
+          New teachers, use the invitation in your email to get started.
+        </p>
       </div>
     </div>
   );

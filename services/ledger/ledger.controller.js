@@ -26,12 +26,7 @@ exports.getLedgerHistory = async function (req, res) {
     // Filter out ledger entries for unreleased feedback if the requester is a student
     const callingClerkUserId = req.clerkUser?.id;
     const isSelf = callingClerkUserId === clerkUserId;
-    const callerMember = await Member.findOne({ clerkUserId: callingClerkUserId }).lean();
-    const isOrgAdmin = callerMember?.organizationMemberships?.some(
-      (m) =>
-        m.organizationId?.toString() === req.organization?._id?.toString() &&
-        m.role === "org:admin"
-    );
+    const isOrgAdmin = req.isTeacher;
     if (!isOrgAdmin && !isSelf) {
       return res.status(403).json({
         error: "Students may only view their own ledger history",

@@ -185,6 +185,10 @@ const classroomTemplateSchema = new mongoose.Schema(
   }
 );
 
+classroomTemplateSchema.statics.visibleTo = function (actor) {
+  return {$or: [{sourceTemplateId: {$ne:null}}, {createdBy:actor}]};
+};
+
 // Allow same key to exist globally and per org
 classroomTemplateSchema.index(
   { organization: 1, key: 1 },

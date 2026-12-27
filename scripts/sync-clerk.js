@@ -292,9 +292,8 @@ Options:
         clerkClient.organizations.getOrganizationList({ limit, offset }),
     });
 
-    const filteredOrgs = args.onlyOrg
-      ? clerkOrgs.filter((o) => o.id === args.onlyOrg)
-      : clerkOrgs;
+    const filteredOrgs = clerkOrgs.filter(o => Organization.inWorkspace(o) &&
+      (!args.onlyOrg || o.id === args.onlyOrg));
 
     if (args.onlyOrg && filteredOrgs.length === 0) {
       console.warn(`⚠️  No Clerk org found for --only-org=${args.onlyOrg}`);
@@ -381,6 +380,7 @@ Options:
           id: m.id,
           organizationId: orgDoc._id,
           role: m.role,
+          teacher: require("../services/organizations/teacherAccess").hasTeacherAccess(m,clerkOrg.id),
           publicMetadata: m.publicMetadata || {},
           organization: {
             id: clerkOrg.id,

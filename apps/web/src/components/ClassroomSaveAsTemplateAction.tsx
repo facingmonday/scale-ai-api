@@ -48,7 +48,7 @@ const ClassroomSaveAsTemplateAction: React.FC<Props> = ({
       try {
         const list = await classroomTemplatesService.getAll();
         if (!mounted) return;
-        setTemplates(Array.isArray(list) ? list : []);
+        setTemplates(Array.isArray(list) ? list.filter(item=>!item.sourceTemplateId) : []);
       } catch (e) {
         console.error("Failed to load classroom templates:", e);
         if (!mounted) return;

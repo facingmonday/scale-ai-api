@@ -743,20 +743,12 @@ exports.getAllSubmissionsForUser = async function (req, res) {
       return res.status(403).json({ error: "Member not found" });
     }
 
-    // Get all enrollments for this user
-    const enrollments = await Enrollment.getEnrollmentsByUser(member._id);
-
-    // Get unique classroom IDs from enrollments
-    const classroomIdMap = new Map();
-    for (const enrollment of enrollments) {
-      if (enrollment?.classroomId) {
-        classroomIdMap.set(
-          enrollment.classroomId.toString(),
-          enrollment.classroomId
-        );
-      }
-    }
-    const classroomIds = [...classroomIdMap.values()];
+    const classroomId=req.query.classroomId || req.activeClassroom?._id;
+    if (!classroomId) return res.status(400).json({error:"Choose a classroom."});
+    await Classroom.validateAdminAccess(classroomId,req.clerkUser.id,req.organization._id);
+    const classroomIds = await Enrollment.distinct("classroomId",{
+      userId:member._id,organization:req.organization._id,classroomId,role:"member",isRemoved:false
+    });
 
     if (classroomIds.length === 0) {
       return res.json({

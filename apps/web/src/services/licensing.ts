@@ -99,19 +99,26 @@ async function removeRosterSeat(
 async function createStudentCheckout(
   classroomId: string,
   orgId?: string,
+  studentId?: string,
 ): Promise<{
   checkoutUrl: string;
   sessionId: string;
   planKey: string;
-}> {
-  const response = await axios.post(
-    `${API_HOST}/${API_VERSION}/licensing/student/checkout`,
-    { classroomId, orgId },
-    {
-      headers: await TokenHandler.getHeaders(),
-    },
-  );
-  return response.data.data;
+} | null> {
+  try {
+    const response = await axios.post(
+      `${API_HOST}/${API_VERSION}/licensing/student/checkout`,
+      { classroomId, orgId, studentId },
+      { headers: await TokenHandler.getHeaders() },
+    );
+    return response.data.data;
+  } catch (error) {
+    // A class pass or prepaid seat appeared since the last join attempt.
+    if (axios.isAxiosError(error) &&
+        error.response?.status === 409 &&
+        error.response.data?.code === "SEAT_AVAILABLE") return null;
+    throw error;
+  }
 }
 
 async function createOrgCheckout(quantity: number): Promise<{
@@ -200,7 +207,6 @@ async function grantSeat(data: {
   userId?: string;
   email?: string;
   classroomId: string;
-  source?: "manual_comp" | "teacher_assigned";
   reason?: string;
 }) {
   const response = await axios.post(

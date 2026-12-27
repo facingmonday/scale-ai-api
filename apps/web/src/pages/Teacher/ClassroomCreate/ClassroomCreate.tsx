@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
 import { useGlobalContext } from "@/context/GlobalContext";
-import { Allowance } from "@/components/ClassroomStatus";
 import classroomService from "@/services/classroom";
 import classroomTemplatesService from "@/services/classroomTemplates";
 import type { ClassroomTemplate } from "@/types/classroomTemplate";
@@ -24,7 +23,7 @@ const STEPS = [
   {
     id: 3,
     name: "Access & Billing",
-    desc: "Choose enrollment and billing policies",
+    desc: "Choose how students join",
   },
   {
     id: 4,
@@ -34,7 +33,7 @@ const STEPS = [
 ];
 
 const ClassroomCreate: React.FC = () => {
-  const { billing, setNewActiveClassroom } = useAuth();
+  const { setNewActiveClassroom,organization } = useAuth();
   const navigate = useNavigate();
   const globalContext = useGlobalContext();
 
@@ -131,8 +130,8 @@ const ClassroomCreate: React.FC = () => {
           newClassroomBillingMode === "teacher_paid_roster"
             ? "roster_only"
             : "invite_link",
-        studentPaysAllowed: newClassroomBillingMode === "student_paid",
-        allowAnonymousJoin: newAllowAnonymousJoin,
+        studentPaysAllowed: true,
+        allowAnonymousJoin: newClassroomBillingMode === "student_paid" && newAllowAnonymousJoin,
       });
 
       const newClassroom = response.data;
@@ -156,21 +155,6 @@ const ClassroomCreate: React.FC = () => {
       globalContext?.setIsLoading(false);
     }
   };
-
-  const capacity = billing?.classroomCapacity;
-  if (capacity?.allowed === false) {
-    return (
-      <BasicLayout>
-        <main className="container py-10">
-          <h1 className="heading-xl">Classroom limit reached</h1>
-          <Allowance capacity={capacity} />
-          <button className="btn-outline" onClick={() => navigate("/")}>
-            Back to Classrooms
-          </button>
-        </main>
-      </BasicLayout>
-    );
-  }
 
   return (
     <BasicLayout>
@@ -428,12 +412,12 @@ const ClassroomCreate: React.FC = () => {
                 <div>
                   <h2 className="text-xl font-bold text-text-primary flex items-center gap-2 mb-2">
                     <i className="pi pi-credit-card text-brand-teal" />
-                    Access Mode & Student Entry
+                    Student enrollment
                   </h2>
                   <p className="text-sm text-text-muted leading-relaxed">
-                    Decide how seats are funded and how students join. You can
-                    modify billing and invitation methods later in classroom
-                    settings.
+                    {organization?.fundingMode==="student" ? "Each student pays for an individual classroom pass when joining." :
+                      organization?.fundingMode==="professor" ? "Your prepaid seats cover this classroom. Students pay when your balance runs out." :
+                      "Students use shared school seats first and pay when none are available."}
                   </p>
                   <label className="block font-semibold mt-4">Enrollment days after the first live challenge
                     <input className="input block mt-1" type="number" min={1} max={30} value={enrollmentDays} onChange={e=>setEnrollmentDays(e.target.value)} />
@@ -442,12 +426,11 @@ const ClassroomCreate: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Student Paid Card */}
-                  <div
-                    onClick={() => {
-                      setNewClassroomBillingMode("student_paid");
-                    }}
-                    className={`border rounded-xl p-6 cursor-pointer transition-all duration-200 flex flex-col justify-between h-48 ${
+                  <button
+                    type="button"
+                    aria-pressed={newClassroomBillingMode === "student_paid"}
+                    onClick={() => setNewClassroomBillingMode("student_paid")}
+                    className={`border rounded-xl p-6 cursor-pointer transition-all duration-200 text-left flex flex-col ${
                       newClassroomBillingMode === "student_paid"
                         ? "bg-brand-teal/5 border-brand-teal shadow-md"
                         : "border-ui-border hover:border-text-muted bg-ui-surface"
@@ -457,29 +440,23 @@ const ClassroomCreate: React.FC = () => {
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-text-primary text-base flex items-center gap-2">
                           <i className="pi pi-user text-brand-teal" />
-                          Individual Student Paid
+                          Invitation link
                         </span>
                         {newClassroomBillingMode === "student_paid" && (
                           <i className="pi pi-check-circle text-brand-teal text-lg" />
                         )}
                       </div>
                       <p className="text-xs text-text-muted leading-relaxed">
-                        Students purchase access cards or pay individually
-                        online to access the simulator. Ideal for course
-                        integrations where students buy materials directly.
+                        Share a private link. You can also require a matching roster entry.
                       </p>
                     </div>
-                    <span className="text-[11px] text-brand-teal font-semibold">
-                      Join via Invite Link
-                    </span>
-                  </div>
+                  </button>
 
-                  {/* Teacher Paid Roster Card */}
-                  <div
-                    onClick={() => {
-                      setNewClassroomBillingMode("teacher_paid_roster");
-                    }}
-                    className={`border rounded-xl p-6 cursor-pointer transition-all duration-200 flex flex-col justify-between h-48 ${
+                  <button
+                    type="button"
+                    aria-pressed={newClassroomBillingMode === "teacher_paid_roster"}
+                    onClick={() => setNewClassroomBillingMode("teacher_paid_roster")}
+                    className={`border rounded-xl p-6 cursor-pointer transition-all duration-200 text-left flex flex-col ${
                       newClassroomBillingMode === "teacher_paid_roster"
                         ? "bg-brand-teal/5 border-brand-teal shadow-md"
                         : "border-ui-border hover:border-text-muted bg-ui-surface"
@@ -489,22 +466,17 @@ const ClassroomCreate: React.FC = () => {
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-text-primary text-base flex items-center gap-2">
                           <i className="pi pi-users text-brand-blue" />
-                          Teacher-Paid Seats
+                          Roster + link
                         </span>
                         {newClassroomBillingMode === "teacher_paid_roster" && (
                           <i className="pi pi-check-circle text-brand-teal text-lg" />
                         )}
                       </div>
                       <p className="text-xs text-text-muted leading-relaxed">
-                        Seats are pre-funded by your institution or department
-                        account. Students do not pay. You will add students to
-                        the class roster manually or via CSV.
+                        Students need the classroom link and a matching entry on your imported roster.
                       </p>
                     </div>
-                    <span className="text-[11px] text-brand-blue font-semibold">
-                      Roster-only Verification
-                    </span>
-                  </div>
+                  </button>
                 </div>
 
                 {newClassroomBillingMode === "student_paid" && (
@@ -523,7 +495,7 @@ const ClassroomCreate: React.FC = () => {
                         htmlFor="newAllowAnonymousJoin"
                         className="text-sm font-semibold text-text-primary select-none cursor-pointer"
                       >
-                        Allow instant join with link
+                        Allow anyone with the link to join
                       </label>
                       <p className="text-xs text-text-muted mt-0.5 leading-relaxed">
                         Turn this off to require a matching roster entry in addition to the invitation link.
@@ -535,7 +507,7 @@ const ClassroomCreate: React.FC = () => {
             )}
 
             {/* STEP 4: REVIEW & CONFIRM */}
-            {currentStep === 4 && <div className="card mb-4 text-sm"><Allowance capacity={capacity}/>Creating this classroom reserves one allocation. The first live challenge uses it permanently. Enrollment ends {enrollmentDays} days after opening.</div>}
+            {currentStep === 4 && <div className="card mb-4 text-sm">Enrollment ends {enrollmentDays} days after the first challenge opens.</div>}
             {currentStep === 4 && (
               <div className="space-y-6">
                 <div>
@@ -620,8 +592,8 @@ const ClassroomCreate: React.FC = () => {
                         </span>
                         <span className="font-semibold text-text-primary">
                           {newClassroomBillingMode === "student_paid"
-                            ? "Student-Paid Access Link"
-                            : "Teacher-Paid Seats"}
+                            ? "Invitation link"
+                            : "Roster + link"}
                         </span>
                       </div>
                       <button
@@ -637,12 +609,12 @@ const ClassroomCreate: React.FC = () => {
                     {newClassroomBillingMode === "student_paid" && (
                       <div className="p-4">
                         <span className="text-xs text-text-muted uppercase tracking-wider font-semibold block">
-                          Anonymous Join
+                          Roster requirement
                         </span>
                         <span className="text-sm text-text-secondary">
                           {newAllowAnonymousJoin
-                            ? "Allowed (anyone with invite link)"
-                            : "Restricted (requires a matching roster entry)"}
+                            ? "Optional"
+                            : "Matching roster entry required"}
                         </span>
                       </div>
                     )}

@@ -58,6 +58,7 @@ const organizationSchema = new mongoose.Schema(
     },
     imageUrl: String,
 
+    fundingMode: {type:String, enum:["shared","professor","student"], default:"shared"},
     // Organization settings
     maxAllowedMemberships: {
       type: Number,
@@ -90,6 +91,15 @@ const organizationSchema = new mongoose.Schema(
   }
 );
 
+// A new spring database must never provision a legacy Clerk school on login.
+organizationSchema.statics.inWorkspace = function (org) {
+  return !!org && (!process.env.SCALE_WORKSPACE_ID ||
+    org.privateMetadata?.scaleWorkspace === process.env.SCALE_WORKSPACE_ID);
+};
+organizationSchema.statics.workspaceFilter = function () {
+  return process.env.SCALE_WORKSPACE_ID ? {"privateMetadata.scaleWorkspace":process.env.SCALE_WORKSPACE_ID} : {};
+};
+
 // Static methods
 organizationSchema.statics.findByClerkId = function (clerkOrganizationId) {
   return this.findOne({ clerkOrganizationId });
@@ -105,6 +115,7 @@ organizationSchema.statics.ensureByClerkId = async function (clerkOrganizationId
 
   let organization = await this.findByClerkId(clerkOrganizationId);
   if (organization) {
+    if (!this.inWorkspace(organization)) throw Object.assign(new Error("Inactive school"),{statusCode:404});
     // Retry a grant if an earlier provisioning attempt saved the organization
     // but failed to credit it. These fields are only imported from Clerk.
     await applyClerkSeatGrant({
@@ -119,6 +130,7 @@ organizationSchema.statics.ensureByClerkId = async function (clerkOrganizationId
     organizationId: clerkOrganizationId,
   });
 
+  if (!this.inWorkspace(clerkOrg)) throw Object.assign(new Error("Inactive school"),{statusCode:404});
   const organizationData = {
     clerkOrganizationId: clerkOrg.id,
     name: clerkOrg.name,

@@ -48,7 +48,7 @@ const mocks = new Map([
   ],
   ["../config", {}],
   ["../services/base", { setTokenGetter() {} }],
-  ["../services/auth", { getMe: async () => ({ activeClassroom: null }) }],
+  ["../services/auth", { getMe: async () => ({ activeClassroom: null, organization, userRole:membership.role }) }],
   ["../../../components/Layouts/BasicLayout", ({ children }) => children],
   [
     "@/services/licensing",
@@ -115,7 +115,8 @@ test("an instructor without an active class sees the verified billing confirmati
 test("an unpaid return keeps its session for polling and never announces success", async () => {
   openReturn("org:admin", "pending");
   await screen.findByText(/Checking payment/);
-  assert.deepEqual(requests, ["cs_test_org"]);
+  // The initial message renders before the effect starts the first status check.
+  await waitFor(() => assert.deepEqual(requests, ["cs_test_org"]));
   assert.match(window.location.search, /session_id=cs_test_org/);
   assert.equal(screen.queryByText(/Payment received/), null);
 });

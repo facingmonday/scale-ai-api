@@ -932,6 +932,7 @@ test("student challenge detail hides results and guidance before manual release"
 });
 
 test("admin challenge detail explicitly includes the teacher debrief", async (t) => {
+  t.mock.method(Classroom,"validateAdminAccess",async ()=>({}));
   const originalGetScenarioById = Challenge.getScenarioById;
   t.after(() => {
     Challenge.getScenarioById = originalGetScenarioById;
@@ -946,6 +947,7 @@ test("admin challenge detail explicitly includes the teacher debrief", async (t)
   await controller.getScenarioById(
     {
       params: { id: "challenge-id" },
+      clerkUser: {id:"teacher"},
       organization: { _id: "organization-id" },
     },
     {

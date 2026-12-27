@@ -1,10 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
-  Building2,
-  ClipboardList,
   Link2,
   ListChecks,
-  UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import classroomService from "@/services/classroom";
@@ -28,10 +25,7 @@ interface ClassroomBillingSettingsProps {
 
 type AccessMode =
   | "invite_anyone"
-  | "invite_roster"
-  | "organization_anyone"
-  | "organization_roster"
-  | "roster_only";
+  | "invite_roster";
 
 const ACCESS_MODES: Array<{
   value: AccessMode;
@@ -52,39 +46,13 @@ const ACCESS_MODES: Array<{
         "Students need both the private join link and a matching roster entry.",
       icon: ListChecks,
     },
-    {
-      value: "organization_anyone",
-      label: "Organization members",
-      description:
-        "Organization members can find this class and enroll without a roster entry.",
-      icon: Building2,
-    },
-    {
-      value: "organization_roster",
-      label: "Organization roster",
-      description:
-        "Only organization members with a matching roster entry can enroll.",
-      icon: UsersRound,
-    },
-    {
-      value: "roster_only",
-      label: "Imported roster",
-      description:
-        "Only students with a matching imported roster entry can enroll.",
-      icon: ClipboardList,
-    },
   ];
 
 function getAccessMode(
   joinPolicy: JoinPolicy | undefined,
   allowAnonymousJoin: boolean | undefined,
 ): AccessMode {
-  if (joinPolicy === "open") {
-    return allowAnonymousJoin === false
-      ? "organization_roster"
-      : "organization_anyone";
-  }
-  if (joinPolicy === "roster_only") return "roster_only";
+  if (joinPolicy==="roster_only") return "invite_roster";
   return allowAnonymousJoin === false ? "invite_roster" : "invite_anyone";
 }
 
@@ -95,12 +63,6 @@ function getAccessSettings(mode: AccessMode): {
   switch (mode) {
     case "invite_roster":
       return { joinPolicy: "invite_link", allowAnonymousJoin: false };
-    case "organization_anyone":
-      return { joinPolicy: "open", allowAnonymousJoin: true };
-    case "organization_roster":
-      return { joinPolicy: "open", allowAnonymousJoin: false };
-    case "roster_only":
-      return { joinPolicy: "roster_only", allowAnonymousJoin: false };
     default:
       return { joinPolicy: "invite_link", allowAnonymousJoin: true };
   }
@@ -121,9 +83,6 @@ const ClassroomBillingSettings: React.FC<ClassroomBillingSettingsProps> = ({
   );
   const [joinPolicy, setJoinPolicy] = useState<JoinPolicy>(
     classroom.joinPolicy || "invite_link",
-  );
-  const [savedAllowAnonymousJoin, setSavedAllowAnonymousJoin] = useState(
-    classroom.allowAnonymousJoin !== false,
   );
   const [accessMode, setAccessMode] = useState<AccessMode>(initialMode);
   const [lastOpenAccessMode, setLastOpenAccessMode] =
@@ -154,15 +113,9 @@ const ClassroomBillingSettings: React.FC<ClassroomBillingSettingsProps> = ({
     setIsLoading(true);
     setError(null);
     try {
-      const [summaryData, billingSummary] = await Promise.all([
-        licensingService.getClassroomSummary(classroomId),
-        licensingService.getSummary(),
-      ]);
+      const summaryData=await licensingService.getClassroomSummary(classroomId);
       setSummary(summaryData);
-      const available =
-        billingSummary.orgSeatSummary?.floatingAvailable ??
-        billingSummary.orgSeatSummary?.remainingSeats ??
-        null;
+      const available=summaryData.availableSeats;
       setOrgSeatsAvailable(typeof available === "number" ? available : null);
     } catch (e) {
       console.error("Failed to load classroom licensing:", e);
@@ -202,7 +155,6 @@ const ClassroomBillingSettings: React.FC<ClassroomBillingSettingsProps> = ({
         allowAnonymousJoin: settings.allowAnonymousJoin,
       };
       setJoinPolicy(nextJoinPolicy);
-      setSavedAllowAnonymousJoin(settings.allowAnonymousJoin);
       setAccessMode(mode);
       if (!closed) setLastOpenAccessMode(mode);
       onClassroomUpdated?.(updated);
@@ -216,10 +168,6 @@ const ClassroomBillingSettings: React.FC<ClassroomBillingSettingsProps> = ({
   };
 
   const isClosed = joinPolicy === "closed";
-  const allowsComplimentaryManualEnrollment =
-    !isClosed &&
-    joinPolicy === "invite_link" &&
-    savedAllowAnonymousJoin;
   const selectedAccessMode = ACCESS_MODES.find(
     (mode) => mode.value === accessMode,
   );
@@ -262,14 +210,9 @@ const ClassroomBillingSettings: React.FC<ClassroomBillingSettingsProps> = ({
       await licensingService.grantSeat({
         email,
         classroomId,
-        source: "manual_comp",
         reason: grantReason.trim() || undefined,
       });
-      setGrantSuccess(
-        allowsComplimentaryManualEnrollment
-          ? `${email} enrolled without using a paid seat.`
-          : `Seat granted to ${email} and student enrolled.`,
-      );
+      setGrantSuccess(email + " enrolled successfully.");
       setGrantEmail("");
       setGrantReason("");
       onSeatGranted?.();
@@ -293,8 +236,7 @@ const ClassroomBillingSettings: React.FC<ClassroomBillingSettingsProps> = ({
         <div>
           <h2 className="heading-md">Enrollment Controls</h2>
           <p className="text-text-muted">
-            Control who can enroll in this class. Students joining themselves
-            still need an organization seat or individual payment.
+            Each student needs a seat for this class. SCALE applies prepaid seats first. Other students pay for a class pass when they join.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -420,32 +362,18 @@ const ClassroomBillingSettings: React.FC<ClassroomBillingSettingsProps> = ({
         </button>
       </div>
 
+      {summary?.classroom.fundingMode==="student" ? <p>Students pay for individual class passes.</p> :
       <div className="border-t border-ui-border pt-6 space-y-4">
         <div>
-          <h3 className="heading-sm mb-1">
-            {allowsComplimentaryManualEnrollment
-              ? "Enroll a Student"
-              : "Enroll with an Organization Seat"}
-          </h3>
+          <h3 className="heading-sm mb-1">Enroll with a prepaid seat</h3>
           <p className="text-text-muted text-sm">
-            {allowsComplimentaryManualEnrollment ? (
-              <>
-                Enroll an existing organization member without checkout.
-                Students enrolled here by a teacher do not use an organization
-                seat.
-              </>
-            ) : (
-              <>
-                Enroll an existing organization member without checkout. This
-                uses one organization seat
-                {orgSeatsAvailable !== null
-                  ? ` (${orgSeatsAvailable} available).`
-                  : "."}{" "}
-                {summary
-                  ? `This class currently has ${summary.claimedSeats} claimed seat${summary.claimedSeats === 1 ? "" : "s"}.`
-                  : null}
-              </>
-            )}
+            {summary?.classroom.fundingMode==="professor"?"Prepaid seats come from the classroom owner. ":"Prepaid seats are shared by the school. "}
+            Use an existing class pass, an email reservation or one prepaid seat.
+            If none is available, send a join link so the student can pay.
+          </p>
+          <p className="text-text-muted text-sm mt-1">
+            {orgSeatsAvailable !== null && <span>{orgSeatsAvailable} unreserved seats available. </span>}
+            {summary && <span>{summary.claimedSeats} claimed in this class.</span>}
           </p>
         </div>
 
@@ -489,20 +417,14 @@ const ClassroomBillingSettings: React.FC<ClassroomBillingSettingsProps> = ({
               isGranting ||
               isLoading ||
               !grantEmail.trim().includes("@") ||
-              (!allowsComplimentaryManualEnrollment &&
-                orgSeatsAvailable !== null &&
-                orgSeatsAvailable <= 0)
+              isClosed
             }
             onClick={() => void handleGrantSeat()}
           >
-            {isGranting
-              ? "Enrolling..."
-              : allowsComplimentaryManualEnrollment
-                ? "Enroll Student"
-                : "Grant Seat and Enroll"}
+            {isGranting ? "Enrolling..." : "Use Seat and Enroll"}
           </button>
         </div>
-      </div>
+      </div>}
     </div>
   );
 };

@@ -17,7 +17,7 @@ exports.updateCapital = async (req,res) => {
   }
   try {
     const template = await ClassroomTemplate.findOneAndUpdate(
-      {_id:req.params.templateId, organization:req.organization._id, isActive:true},
+      {_id:req.params.templateId, organization:req.organization._id, isActive:true, sourceTemplateId:null, createdBy:req.clerkUser.id},
       {$set:{"payload.startingCapital":update.startingCapital, updatedBy:req.clerkUser.id}},
       {new:true}
     );
@@ -152,7 +152,7 @@ exports.listTemplates = async function (req, res) {
     const organizationId = req.organization._id;
     const { includeInactive } = req.query;
 
-    const query = { organization: organizationId, isActive: true };
+    const query = { organization: organizationId, isActive: true, ...ClassroomTemplate.visibleTo(req.clerkUser.id) };
     if (includeInactive === "true") delete query.isActive;
 
     const templates = await ClassroomTemplate.find(query)
@@ -172,6 +172,7 @@ exports.getTemplate = async function (req, res) {
     const { templateId } = req.params;
 
     const template = await ClassroomTemplate.findOne({
+      ...ClassroomTemplate.visibleTo(req.clerkUser.id),
       _id: templateId,
       organization: organizationId,
     });
@@ -201,6 +202,7 @@ exports.addVariableDefinition = async function (req, res) {
     validateTemplateVariableDefinition(appliesTo, definition);
 
     const template = await ClassroomTemplate.findOne({
+      sourceTemplateId:null, createdBy:clerkUserId,
       _id: templateId,
       organization: organizationId,
     });
@@ -354,7 +356,7 @@ exports.overwriteFromClassroom = async function (req, res) {
 
     let template = await ClassroomTemplate.findOne({
       organization: organizationId,
-      key: templateKey,
+      key: templateKey, sourceTemplateId:null, createdBy:clerkUserId,
     });
 
     // If missing (older orgs), create the default copy and retry (only for default key).
@@ -365,7 +367,7 @@ exports.overwriteFromClassroom = async function (req, res) {
       );
       template = await ClassroomTemplate.findOne({
         organization: organizationId,
-        key: templateKey,
+        key: templateKey, sourceTemplateId:null, createdBy:clerkUserId,
       });
     }
 
@@ -416,6 +418,7 @@ exports.importFromClass = async function (req, res) {
     );
 
     const template = await ClassroomTemplate.findOne({
+      sourceTemplateId:null, createdBy:clerkUserId,
       _id: templateId,
       organization: organizationId,
     });

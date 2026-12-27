@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Dialog } from "primereact/dialog";
 import {
   UserProfile,
-  OrganizationProfile,
-  useOrganizationList,
-  useOrganization,
+
 } from "@clerk/clerk-react";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -15,9 +13,6 @@ export default function Header() {
   const [openUserMenu, setOpenUserMenu] = useState(false);
   const [openMobileMenu, setOpenMobileMenu] = useState(false);
   const [showProfileDialog, setShowProfileDialog] = useState(false);
-  const [showOrganizationDialog, setShowOrganizationDialog] = useState(false);
-  const [showSwitchOrganizationDialog, setShowSwitchOrganizationDialog] =
-    useState(false);
   const {
     user,
     logout,
@@ -25,24 +20,11 @@ export default function Header() {
     activeClassroom,
     userRole,
     routes,
-    switchOrganization,
+    platformAdmin, platformMfaRequired,
   } = useAuth();
 
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
-
-  // Get organization list from Clerk
-  const { userMemberships, isLoaded: isOrgListLoaded } = useOrganizationList({
-    userMemberships: { infinite: true },
-  });
-  const { organization: currentOrg } = useOrganization();
-
-  // Get all memberships and check if multiple exist
-  const allMemberships = useMemo(() => {
-    return userMemberships?.data ?? [];
-  }, [userMemberships]);
-
-  const hasMultipleOrgs = allMemberships.length > 1;
 
   // Refs for menu containers
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -207,32 +189,8 @@ export default function Header() {
                     Profile
                   </button>
 
-                  {userRole === "org:admin" && (
-                    <button
-                      className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-ui-muted"
-                      onClick={() => {
-                        setShowOrganizationDialog(true);
-                        setOpenMobileMenu(false);
-                      }}
-                    >
-                      Organization
-                    </button>
-                  )}
-
-                  {hasMultipleOrgs && (
-                    <>
-                      <div className="border-t border-ui-border my-1" />
-                      <button
-                        className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-ui-muted"
-                        onClick={() => {
-                          setOpenMobileMenu(false);
-                          setShowSwitchOrganizationDialog(true);
-                        }}
-                      >
-                        Switch Organization
-                      </button>
-                    </>
-                  )}
+                  <a className="block px-4 py-2 text-sm hover:bg-ui-muted" href="/join-organization">My schools</a>
+                  {(platformAdmin || platformMfaRequired) && <a className="block px-4 py-2 text-sm hover:bg-ui-muted" href="/platform">Platform administration</a>}
                   <div className="border-t border-ui-border my-1" />
                   <button
                     className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-ui-muted"
@@ -435,32 +393,8 @@ export default function Header() {
                     Profile
                   </button>
 
-                  {userRole === "org:admin" && (
-                    <button
-                      className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-ui-muted"
-                      onClick={() => {
-                        setShowOrganizationDialog(true);
-                        setOpenUserMenu(false);
-                      }}
-                    >
-                      Organization
-                    </button>
-                  )}
-
-                  {hasMultipleOrgs && (
-                    <>
-                      <div className="border-t border-ui-border my-1" />
-                      <button
-                        className="w-full text-left px-4 py-2 text-sm text-text-primary hover:bg-ui-muted"
-                        onClick={() => {
-                          setOpenUserMenu(false);
-                          setShowSwitchOrganizationDialog(true);
-                        }}
-                      >
-                        Switch Organization
-                      </button>
-                    </>
-                  )}
+                  <a className="block px-4 py-2 text-sm hover:bg-ui-muted" href="/join-organization">My schools</a>
+                  {(platformAdmin || platformMfaRequired) && <a className="block px-4 py-2 text-sm hover:bg-ui-muted" href="/platform">Platform administration</a>}
                   <div className="border-t border-ui-border my-1" />
                   <button
                     className="w-full text-left px-4 py-2 text-sm text-red-400 hover:bg-ui-muted"
@@ -547,202 +481,6 @@ export default function Header() {
         </div>
       </Dialog>
 
-      {/* Organization Dialog */}
-      {userRole === "org:admin" && (
-        <Dialog
-          header="Organization"
-          visible={showOrganizationDialog}
-          onHide={() => setShowOrganizationDialog(false)}
-          modal
-          className="modal w-full max-w-4xl"
-          maskClassName="modal-mask"
-          headerClassName="modal-header"
-          contentClassName="p-0"
-          pt={{
-            headerTitle: { className: "modal-title" },
-            footer: { className: "modal-footer" },
-          }}
-          style={{ width: "90vw", maxWidth: "900px" }}
-        >
-          <div className="flex justify-center">
-            <OrganizationProfile
-              appearance={{
-                elements: {
-                  rootBox: "w-full",
-                  card: "bg-ui-surface border-noneshadow-md",
-                  cardBox: "w-full border-none",
-                  scrollBody: "p-0 border-none",
-                  headerTitle: "text-text-primary",
-                  headerSubtitle: "text-text-secondary",
-                  formButtonPrimary:
-                    "bg-brand-teal text-text-primary hover:opacity-90",
-                  formFieldInput:
-                    "bg-ui-surface border-ui-border text-text-primary",
-                  formFieldLabel: "text-text-secondary",
-                  navbarButton: "text-text-secondary hover:bg-ui-muted",
-                  navbarButtonActive: "bg-ui-muted text-text-primary",
-                  identityPreview: "bg-ui-muted border-ui-border",
-                  identityPreviewText: "text-text-primary",
-                  identityPreviewEditButton:
-                    "text-brand-teal hover:bg-ui-muted",
-                  tableHead: "bg-ui-muted text-text-secondary",
-                  tableRow: "border-ui-border",
-                  tableCell: "text-text-primary",
-                  badge: "bg-brand-teal text-text-primary",
-                  button: "bg-brand-teal text-text-primary hover:opacity-90",
-                  buttonDestructive: "bg-red-500 text-white hover:bg-red-600",
-                  input: "bg-ui-surface border-ui-border text-text-primary",
-                  selectButton:
-                    "bg-ui-surface border-ui-border text-text-primary",
-                  modalContent: "bg-ui-surface border-ui-border",
-                  modalContentHeaderTitle: "text-text-primary",
-                  alertText: "text-text-primary",
-                  alertTextDanger: "text-red-500",
-                },
-                variables: {
-                  colorPrimary: "#78cfc4",
-                  colorText: "#111827",
-                  colorTextSecondary: "#4b5563",
-                  colorBackground: "#ffffff",
-                  colorInputBackground: "#ffffff",
-                  colorInputText: "#111827",
-                  borderRadius: "10px",
-                },
-              }}
-            />
-          </div>
-        </Dialog>
-      )}
-
-      {/* Switch Organization Dialog */}
-      <Dialog
-        header="Switch Organization"
-        headerClassName="modal-header"
-        visible={showSwitchOrganizationDialog}
-        onHide={() => setShowSwitchOrganizationDialog(false)}
-        modal
-        className="modal w-full max-w-2xl"
-        maskClassName="modal-mask"
-        contentClassName="p-0"
-        pt={{
-          headerTitle: { className: "modal-title" },
-          footer: { className: "modal-footer" },
-        }}
-      >
-        <div className="p-6">
-          {!isOrgListLoaded ? (
-            <div className="text-center py-8 text-text-muted">
-              Loading organizations...
-            </div>
-          ) : allMemberships.length === 0 ? (
-            <div className="text-center py-8 text-text-muted">
-              No organizations found
-            </div>
-          ) : (
-            <ul className="space-y-3">
-              {allMemberships.map((membership) => {
-                const org = membership.organization;
-                const orgId = org.id;
-                const orgName = org.name;
-                const orgSlug = org.slug;
-                const imageUrl = org.imageUrl;
-                const role = membership.role;
-                const roleDisplay = role === "org:admin" ? "Admin" : "Member";
-                const isActive = currentOrg?.id === orgId;
-
-                return (
-                  <li key={orgId}>
-                    <button
-                      type="button"
-                      className={`w-full text-left rounded-lg border transition-all flex items-start gap-4 p-4 ${isActive
-                          ? "bg-ui-muted border-brand-orange border-2"
-                          : "border-ui-border hover:bg-ui-muted hover:border-ui-border"
-                        }`}
-                      onClick={async () => {
-                        if (!isActive && orgId) {
-                          try {
-                            await switchOrganization(orgId);
-                            setShowSwitchOrganizationDialog(false);
-                            navigate("/");
-                          } catch (error) {
-                            console.error(
-                              "Failed to switch organization:",
-                              error
-                            );
-                          }
-                        }
-                      }}
-                      disabled={isActive}
-                    >
-                      {/* Organization Image */}
-                      <div className="flex-shrink-0">
-                        {imageUrl ? (
-                          <img
-                            src={imageUrl}
-                            alt={orgName || "Organization"}
-                            className="w-12 h-12 rounded-lg object-cover border border-ui-border"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 rounded-lg bg-ui-muted border border-ui-border flex items-center justify-center text-lg font-semibold text-text-primary">
-                            {orgName?.charAt(0)?.toUpperCase() || "O"}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Organization Info */}
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-start justify-between gap-2 mb-1">
-                          <div className="flex-1 min-w-0">
-                            <h3
-                              className={`font-semibold text-base truncate ${isActive
-                                  ? "text-brand-orange"
-                                  : "text-text-primary"
-                                }`}
-                            >
-                              {orgName}
-                            </h3>
-                            {orgSlug && (
-                              <p className="text-sm text-text-muted mt-0.5">
-                                @{orgSlug}
-                              </p>
-                            )}
-                            <p className="text-xs text-text-muted mt-1">
-                              {roleDisplay}
-                            </p>
-                          </div>
-                          {isActive && (
-                            <div className="flex-shrink-0">
-                              <svg
-                                className="w-5 h-5 text-brand-orange"
-                                fill="none"
-                                stroke="currentColor"
-                                viewBox="0 0 24 24"
-                                xmlns="http://www.w3.org/2000/svg"
-                              >
-                                <path
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  strokeWidth="2"
-                                  d="M5 13l4 4L19 7"
-                                />
-                              </svg>
-                            </div>
-                          )}
-                        </div>
-                        {isActive && (
-                          <p className="text-xs text-brand-orange font-medium mt-1">
-                            Currently active
-                          </p>
-                        )}
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      </Dialog>
     </header>
   );
 }

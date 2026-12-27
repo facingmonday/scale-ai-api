@@ -29,6 +29,10 @@ const ClassroomDeleteAction: React.FC<Props> = ({
     try {
       await classroomService.remove(classroomId);
       setIsOpen(false);
+      if(window.sessionStorage?.getItem("scaleRoom")===classroomId){
+        window.location.assign("/platform?school="+sessionStorage.getItem("scaleSchool"));
+        return;
+      }
       // Refetch auth to clear active classroom if it was the deleted one
       await refetchMe();
       navigate("/");
@@ -52,7 +56,7 @@ const ClassroomDeleteAction: React.FC<Props> = ({
           <h3 className="font-semibold mb-1">Delete Classroom</h3>
           <p className="text-text-muted text-sm">
             Permanently delete this classroom. This may remove access for all
-            students and delete associated data. Only deleting a classroom before its first live challenge returns a reserved allocation.
+            students and delete associated data.
           </p>
         </div>
         <Button

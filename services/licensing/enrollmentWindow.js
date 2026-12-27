@@ -38,6 +38,25 @@ async function reservation(room, email) {
     : null;
 }
 
+// Student IDs can establish roster eligibility before the deadline. Only
+// the account email can unlock a prepaid email reservation or a late join.
+async function joinReservation(room, email, studentId) {
+  const byEmail = await reservation(room, email);
+  if (
+    byEmail ||
+    expired(room) ||
+    typeof studentId !== "string" ||
+    !studentId.trim()
+  )
+    return byEmail;
+  return require("./rosterSeat.model").findOne({
+    classroomId: room._id,
+    organization: room.organization,
+    studentId: studentId.trim(),
+    status: "reserved",
+  });
+}
+
 // The local Member record deliberately stores only a masked address. For
 // staff actions and webhooks the verified Clerk request may be unavailable.
 async function accountReservation(room, member, email) {
@@ -100,6 +119,7 @@ module.exports = {
   check,
   roster,
   reservation,
+  joinReservation,
   requireOpen,
   timelyPayment,
   paymentAllowed,

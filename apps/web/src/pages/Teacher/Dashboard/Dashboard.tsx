@@ -11,7 +11,7 @@ import React, {
 import BasicLayout from "@/components/Layouts/BasicLayout.tsx";
 import { useAuth } from "@/context/AuthContext";
 import { useGlobalContext } from "@/context/GlobalContext";
-import { Allowance, ClassroomStatus } from "@/components/ClassroomStatus";
+import { ClassroomStatus } from "@/components/ClassroomStatus";
 import classroomService from "@/services/classroom";
 import challengeService from "@/services/challenge";
 import enrollmentService from "@/services/enrollment";
@@ -58,7 +58,6 @@ const Dashboard: React.FC = () => {
 
   // Multi-classroom workspace states
   const [myClassrooms, setMyClassrooms] = useState<ClassroomWithVirtuals[]>([]);
-  const [allOrgClassrooms, setAllOrgClassrooms] = useState<ClassroomWithVirtuals[]>([]);
   const [classDashboards, setClassDashboards] = useState<Record<string, ClassDashboard>>({});
   const [isFetchingMultiClass, setIsFetchingMultiClass] = useState(false);
   const [multiClassError, setMultiClassError] = useState<string | null>(null);
@@ -73,17 +72,6 @@ const Dashboard: React.FC = () => {
       const myClassesData = await enrollmentService.getMyClasses();
       const myClasses = myClassesData.data || [];
       setMyClassrooms(myClasses);
-
-      const orgClassroomsData = await classroomService.getAll();
-      const allOrg = orgClassroomsData.data || orgClassroomsData || [];
-
-      const enrolledIds = myClasses.map(
-        (c: ClassroomWithVirtuals) => c._id
-      );
-      const availableClassrooms = allOrg.filter(
-        (c: ClassroomWithVirtuals) => !enrolledIds.includes(c._id)
-      );
-      setAllOrgClassrooms(availableClassrooms);
 
       const dashboardsMap: Record<string, ClassDashboard> = {};
       await Promise.all(
@@ -121,19 +109,6 @@ const Dashboard: React.FC = () => {
     } catch (err) {
       console.error("Failed to select classroom:", err);
       globalContext?.showToast?.("Failed to select classroom. Please try again.", "error");
-      globalContext?.setIsLoading(false);
-    }
-  };
-
-  const handleJoinClassroom = async (classroom: ClassroomWithVirtuals) => {
-    try {
-      globalContext?.setIsLoading(true);
-      await enrollmentService.joinClass(classroom._id);
-      await setNewActiveClassroom(classroom);
-      globalContext?.setIsLoading(false);
-    } catch (err) {
-      console.error("Failed to join classroom:", err);
-      globalContext?.showToast?.("Failed to join classroom. Please try again.", "error");
       globalContext?.setIsLoading(false);
     }
   };
@@ -314,9 +289,9 @@ const Dashboard: React.FC = () => {
       const seatAction = response?.data?.seatRelease?.action;
       const seatMessage =
         seatAction === "released_to_org"
-          ? "Student removed. Organization seat returned to the pool."
+          ? "Student removed. Seat returned to its original balance."
           : seatAction === "held"
-            ? "Student removed. Their paid seat is held for reuse in another class."
+            ? "Student removed. Their pass remains valid only for this classroom."
             : "Student removed from classroom";
       globalContext?.showToast?.(seatMessage, "success");
       setIsRemoveStudentDialogOpen(false);
@@ -410,7 +385,6 @@ const Dashboard: React.FC = () => {
   };
 
   if (!activeClassroom) {
-    const capacity = billing?.classroomCapacity;
     const summary = billing?.orgSeatSummary;
     const totalSeats = summary?.totalSeats ?? 0;
     const usedSeats = summary?.usedSeats ?? 0;
@@ -433,7 +407,6 @@ const Dashboard: React.FC = () => {
               </div>
               <div className="mt-4 md:mt-0 flex gap-3">
                 <button
-                  disabled={capacity?.allowed === false}
                   onClick={() => navigate("/classrooms/new")}
                   className="btn-blue text-white flex items-center gap-2"
                 >
@@ -442,7 +415,6 @@ const Dashboard: React.FC = () => {
               </div>
             </div>
 
-            <Allowance capacity={capacity} />
             {/* Error banner */}
             {multiClassError && (
               <div className="alert alert-error mb-6">
@@ -478,8 +450,7 @@ const Dashboard: React.FC = () => {
                       Get started by creating your first classroom. You can use templates to prefill scenarios and variable configurations.
                     </p>
                     <button
-                      disabled={capacity?.allowed === false}
-                  onClick={() => navigate("/classrooms/new")}
+                      onClick={() => navigate("/classrooms/new")}
                       className="btn-teal"
                     >
                       Create Classroom
@@ -503,7 +474,7 @@ const Dashboard: React.FC = () => {
                               <h3 className="text-lg font-bold text-text-primary group-hover:text-brand-teal transition-colors">
                                 {cls.name}
                               </h3>
-                              <ClassroomStatus room={cls} teacher />
+                              <ClassroomStatus room={cls} />
                             </div>
                             {cls.description && (
                               <p className="text-sm text-text-muted line-clamp-1">{cls.description}</p>
@@ -546,37 +517,6 @@ const Dashboard: React.FC = () => {
                 )}
               </div>
 
-              {/* Organization Classes to Join */}
-              {allOrgClassrooms.length > 0 && (
-                <div className="card">
-                  <div className="flex items-center justify-between border-b border-ui-border pb-4 mb-4">
-                    <h2 className="heading-lg font-bold">Other Classes in Organization</h2>
-                    <span className="text-xs text-text-muted">{allOrgClassrooms.length} available</span>
-                  </div>
-                  <div className="space-y-3">
-                    {allOrgClassrooms.map((cls) => (
-                      <div
-                        key={cls._id}
-                        className="border border-ui-border/60 rounded-xl p-4 bg-ui-surface/50 flex items-center justify-between gap-4"
-                      >
-                        <div>
-                          <h3 className="font-semibold text-text-primary">{cls.name}</h3><ClassroomStatus room={cls} teacher />
-                          {cls.description && (
-                            <p className="text-xs text-text-muted line-clamp-1">{cls.description}</p>
-                          )}
-                        </div>
-                        <button
-                          onClick={() => void handleJoinClassroom(cls)}
-                          className="btn-outline py-1 px-3 text-xs"
-                        >
-                          Join as Teacher
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {/* Workspace Status */}
               <div className="card space-y-4">
                 <h2 className="heading-lg font-bold border-b border-ui-border pb-3">Workspace Status</h2>
@@ -591,26 +531,9 @@ const Dashboard: React.FC = () => {
                   </h3>
                 </div>
 
-                {/* Classroom limit */}
-                <div className="space-y-1 pt-2">
-                  <div className="flex justify-between text-sm">
-                    <span className="text-text-muted">Reserved and used classrooms</span>
-                    <span className="font-bold text-text-primary">
-                      {capacity ? `${(capacity.used + capacity.reserved)} / ${capacity.limit}` : "—"}
-                    </span>
-                  </div>
-                  <div className="w-full bg-ui-border rounded-full h-2 overflow-hidden mt-1">
-                    <div
-                      className="bg-brand-teal h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${Math.min(
-                          capacity ? ((capacity.used + capacity.reserved) / Math.max(capacity.limit, 1)) * 100 : 0,
-                          100
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
+                <p className="text-sm text-text-muted">
+                  Unlimited classrooms included. Each student needs one seat per classroom.
+                </p>
 
                 {/* Seats status */}
                 <div className="space-y-3 pt-2 border-t border-ui-border/60">
@@ -656,7 +579,7 @@ const Dashboard: React.FC = () => {
                     Workspace Management
                   </h4>
                   <p className="text-text-muted text-xs leading-relaxed">
-                    <a className="underline" href="https://scalelxp.com/contact">Contact SCALE</a> for more classrooms. Manage student seats on the <a href="/settings" className="text-brand-blue hover:underline font-semibold">Billing Settings</a> page.
+                    Manage student seats on the <a href="/settings?tab=billing" className="text-brand-blue hover:underline font-semibold">Billing Settings</a> page.
                   </p>
                 </div>
               </div>

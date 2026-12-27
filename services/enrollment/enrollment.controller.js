@@ -222,7 +222,7 @@ exports.removeStudent = async function (req, res) {
       userId,
       organizationId,
       updatedBy: clerkUserId,
-      allowAdminEnrollment: true,
+      allowAdminEnrollment: false,
     });
 
     res.json({
@@ -289,7 +289,7 @@ exports.updateStudentEnrollment = async function (req, res) {
         classroomId,
         userId,
         organization: organizationId,
-        isRemoved: false,
+        role:"member", isRemoved: false,
       }),
       Profile.findOne({
         classroomId,
@@ -424,6 +424,8 @@ exports.transferStudent = async function (req, res) {
       });
     }
 
+    await Promise.all([fromClassroomId,toClassroomId].map(id =>
+      Classroom.validateAdminAccess(id,clerkUserId,organizationId)));
     const result = await Enrollment.transferStudentBetweenClassrooms({
       organizationId,
       fromClassroomId,
@@ -463,9 +465,10 @@ exports.getMyClasses = async function (req, res) {
     return res.json({ success: true, data: [] });
   }
 
+  if (req.platform) return require("../classroom/classroom.controller").getAllClassrooms(req,res);
   // Get enrollments
   const enrollments = await Enrollment.find({
-    userId: member._id,
+    userId: member._id, role:req.isTeacher?"admin":"member",
     isRemoved: false,
     organization: organizationId,
   });
@@ -497,7 +500,7 @@ exports.getMyClasses = async function (req, res) {
     };
   });
 
-  const admin = req.user.getOrganizationMembership?.(req.organization)?.role === "org:admin";
+  const admin = req.isTeacher;
   res.json({
     success: true,
     data: require("../classroom/learnerAccess").list(enrichedClassrooms, admin),

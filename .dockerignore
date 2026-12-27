@@ -26,3 +26,6 @@ reason-x-firebase-adminsdk-yekr4-9dc993863a.json
 reason-x-4ad8c7d635a1.json
 # Local Netlify folder
 .netlify
+
+# Private local production backups
+/.production-backups/

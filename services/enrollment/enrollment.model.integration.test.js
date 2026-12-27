@@ -21,7 +21,7 @@ const SeatPool = require("../licensing/seatPool.model");
 const Member = require("../members/member.model");
 
 test("enrollment billing integration", async (t) => {
-  await setupTestDb();
+  await setupTestDb({ replicaSet: true });
   t.after(async () => {
     await teardownTestDb();
   });
@@ -188,7 +188,7 @@ test("enrollment billing integration", async (t) => {
       grantedBy: clerkUserId,
     });
 
-    assert.equal(result.decision, "manual_comp");
+    assert.equal(result.decision, "teacher_assigned");
     assert.ok(result.claim);
     assert.ok(result.enrollment);
 
@@ -200,10 +200,10 @@ test("enrollment billing integration", async (t) => {
 
     const claim = await SeatClaim.findActiveClaim(classroomA._id, member._id);
     assert.ok(claim);
-    assert.equal(claim.source, "manual_comp");
+    assert.equal(claim.source, "teacher_assigned");
   });
 
-  await t.test("manual enrollment is free for Anyone with link", async () => {
+  await t.test("manual enrollment cannot bypass payment for Anyone with link", async () => {
     await clearCollections();
     const org = await createOrganization();
     const classroom = await createClassroom(org._id, {
@@ -220,19 +220,14 @@ test("enrollment billing integration", async (t) => {
       email: `unlimited-grant-${Date.now()}@example.com`,
     });
 
-    const result = await Enrollment.grantOrgSeatAndEnroll({
-      classroom,
-      organization: org,
-      member,
-      source: "manual_comp",
-      reason: "Link classroom enrollment",
-      grantedBy: clerkUserId,
-    });
-
-    assert.equal(result.decision, "teacher_open");
-    assert.ok(result.enrollment);
-    assert.equal(result.claim.source, "teacher_open");
-    assert.equal(result.claim.seatPoolId, undefined);
+    await assert.rejects(
+      Enrollment.grantOrgSeatAndEnroll({
+        classroom, organization: org, member, source: "manual_comp", grantedBy: clerkUserId,
+      }),
+      { code: "NO_SEATS_AVAILABLE" },
+    );
+    assert.equal(await Enrollment.countDocuments(), 0);
+    assert.equal(await SeatClaim.countDocuments(), 0);
 
     const unchangedPool = await SeatPool.findById(pool._id);
     assert.equal(unchangedPool.usedSeats, 0);

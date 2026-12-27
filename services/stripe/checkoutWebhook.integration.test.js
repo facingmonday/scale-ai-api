@@ -202,4 +202,84 @@ test("Stripe webhook delivery for classroom and organization seats", async (t) =
       );
     },
   );
+  await t.test(
+    "roster ID checkout preserves the roster match without using someone else's prepaid reservation",
+    async (t) => {
+      const Roster = require("../licensing/rosterSeat.model");
+      const Reservations = require("../licensing/orgSeatReservation.model");
+      const other = await createOrganization();
+      const restricted = await createClassroom(other._id, {
+        joinPolicy: "roster_only",
+      });
+      const email = "campus@example.com";
+      const entry = await Roster.create({
+        organization: other._id,
+        classroomId: restricted._id,
+        email,
+        studentId: "A-123",
+        createdBy: "teacher",
+        updatedBy: "teacher",
+      });
+      await require("../../test/helpers/factories").createSeatPool(other._id, {
+        totalSeats: 1,
+      });
+      const reserved = await Reservations.createReservation({
+        organization: other,
+        email,
+        createdBy: "teacher",
+      });
+      const { getStripeClient } = require("./stripe.service");
+      const create = t.mock.method(
+        getStripeClient().checkout.sessions,
+        "create",
+        async () => ({
+          id: "cs_test_roster",
+          url: "https://checkout.stripe.test/roster",
+        }),
+      );
+      const {
+        createStudentCheckout,
+      } = require("../licensing/licensing.controller");
+      const req = {
+        user: purchaser,
+        organization: other,
+        clerkUser: {
+          primaryEmailAddressId: "primary",
+          emailAddresses: [
+            { id: "primary", emailAddress: "personal@example.com" },
+          ],
+        },
+        body: { classroomId: restricted.id, studentId: "missing" },
+      };
+      const res = { json: (value) => value };
+      await assert.rejects(
+        createStudentCheckout(req, res, (error) => {
+          throw error;
+        }),
+        { code: "ROSTER_ONLY" },
+      );
+      assert.equal(create.mock.callCount(), 0);
+      req.body.studentId = entry.studentId;
+      const checkout = await createStudentCheckout(req, res, assert.fail);
+      const { metadata } = create.mock.calls[0].arguments[0];
+      assert.equal(metadata.rosterSeatId, entry.id);
+      assert.equal(metadata.studentId, undefined);
+      await deliver(
+        { id: checkout.data.sessionId, payment_status: "paid", metadata },
+        completed,
+        Math.floor(Date.now() / 1000),
+      ).expect(200);
+      const claim = await SeatClaim.findActiveClaim(
+        restricted._id,
+        purchaser._id,
+      );
+      assert.equal(claim.source, "stripe_student");
+      assert.equal(String(claim.rosterSeatId), entry.id);
+      assert.equal((await Roster.findById(entry._id)).status, "claimed");
+      assert.equal(
+        (await Reservations.findById(reserved._id)).status,
+        "reserved",
+      );
+    },
+  );
 });

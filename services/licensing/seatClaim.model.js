@@ -9,7 +9,6 @@ const {
 
 const ORG_PAID_SOURCES = ["org_prepaid", "org_reserved"];
 const STUDENT_PAID_SOURCES = ["stripe_student", "student_purchase"];
-const GRANT_SOURCES = ["manual_comp", "teacher_assigned"];
 
 const seatClaimSchema = new mongoose.Schema({
   classroomId: {
@@ -111,32 +110,12 @@ seatClaimSchema.statics.isOrgPaidSource = function (source) {
   return false;
 };
 
-seatClaimSchema.statics.canRepointStudentClaim = function ({
-  activeEnrollmentCount,
-  claim,
-}) {
-  if (claim.status === "held") return true;
-  return activeEnrollmentCount === 0;
-};
-
 seatClaimSchema.statics.findActiveClaim = function (classroomId, userId) {
   return this.findOne({
     classroomId,
     userId,
     status: "active",
   });
-};
-
-seatClaimSchema.statics.findHeldStudentClaim = function (
-  organizationId,
-  userId,
-) {
-  return this.findOne({
-    organization: organizationId,
-    userId,
-    status: "held",
-    source: { $in: STUDENT_PAID_SOURCES },
-  }).sort({ claimedAt: -1 });
 };
 
 seatClaimSchema.statics.holdStudentPaidClaim = async function (
@@ -177,7 +156,7 @@ seatClaimSchema.statics.releaseOrgPaidClaim = async function (
   await claim.save();
 
   if (claim.seatPoolId || this.isOrgPaidSource(claim.source)) {
-    await SeatPool.releaseUsedSeatAtomically({ organizationId, updatedBy });
+    await SeatPool.releaseUsedSeatAtomically({ organizationId,seatPoolId:claim.seatPoolId, updatedBy });
   }
 
   if (claim.source === "org_reserved") {
@@ -233,133 +212,6 @@ seatClaimSchema.statics.releaseSeatOnRemoval = async function ({
   };
 };
 
-seatClaimSchema.statics.findReusableStudentClaim = async function ({
-  organizationId,
-  userId,
-}) {
-  const Enrollment = require("../enrollment/enrollment.model");
-  const held = await this.findHeldStudentClaim(organizationId, userId);
-  if (held) return held;
-
-  const activeEnrollments = await Enrollment.find({
-    userId,
-    organization: organizationId,
-    isRemoved: false,
-  }).select("classroomId");
-
-  if (activeEnrollments.length > 0) return null;
-
-  const orphanActive = await this.findOne({
-    organization: organizationId,
-    userId,
-    status: "active",
-    source: { $in: STUDENT_PAID_SOURCES },
-  }).sort({ claimedAt: -1 });
-
-  return orphanActive;
-};
-
-seatClaimSchema.statics.findReusableStudentClaimForJoin = async function ({
-  organizationId,
-  userId,
-  targetClassroomId,
-}) {
-  const Enrollment = require("../enrollment/enrollment.model");
-  const activeEnrollmentCount =
-    await Enrollment.getActiveEnrollmentCountForUser(userId, organizationId);
-
-  const claim = await this.findReusableStudentClaim({
-    organizationId,
-    userId,
-  });
-  if (!claim) return null;
-
-  if (
-    !this.canRepointStudentClaim({
-      activeEnrollmentCount,
-      claim,
-    })
-  ) {
-    return null;
-  }
-
-  if (
-    String(claim.classroomId) === String(targetClassroomId) &&
-    claim.status === "active"
-  ) {
-    return claim;
-  }
-
-  return claim;
-};
-
-seatClaimSchema.statics.repointStudentClaim = async function ({
-  claim,
-  classroom,
-  member,
-  rosterSeat,
-  updatedBy,
-}) {
-  const RosterSeat = require("./rosterSeat.model");
-
-  if (claim.rosterSeatId) {
-    await RosterSeat.releaseForClaim(claim, updatedBy);
-  }
-
-  claim.classroomId = classroom._id;
-  claim.status = "active";
-  claim.rosterSeatId = undefined;
-  claim.updatedBy = updatedBy;
-  claim.metadata = {
-    ...(claim.metadata || {}),
-    repointedAt: new Date().toISOString(),
-    repointedTo: String(classroom._id),
-  };
-
-  if (rosterSeat) {
-    rosterSeat.status = "claimed";
-    rosterSeat.claimedBy = member._id;
-    rosterSeat.claimedAt = new Date();
-    rosterSeat.updatedBy = updatedBy;
-    await rosterSeat.save();
-    claim.rosterSeatId = rosterSeat._id;
-  } else {
-    await RosterSeat.attachForClaim({
-      claim,
-      member,
-      classroomId: classroom._id,
-      updatedBy,
-    });
-  }
-
-  await claim.save();
-  return claim;
-};
-
-seatClaimSchema.statics.reclaimOrgReservedForMember = async function ({
-  organizationId,
-  memberId,
-  classroomId,
-  clerkUserId,
-}) {
-  const Enrollment = require("../enrollment/enrollment.model");
-  const OrgSeatReservation = require("./orgSeatReservation.model");
-
-  const activeClaim = await this.findActiveClaim(classroomId, memberId);
-  if (activeClaim) return null;
-
-  const activeEnrollmentCount =
-    await Enrollment.getActiveEnrollmentCountForUser(memberId, organizationId);
-  if (activeEnrollmentCount > 0) return null;
-
-  return OrgSeatReservation.reclaimClaimedReservationForMember({
-    organizationId,
-    memberId,
-    classroomId,
-    clerkUserId,
-  });
-};
-
 seatClaimSchema.statics.countActiveClassroomClaims = async function (
   classroomId,
 ) {
@@ -369,53 +221,188 @@ seatClaimSchema.statics.countActiveClassroomClaims = async function (
     Enrollment.find({ classroomId, isRemoved: false }).select("userId").lean(),
   ]);
 
-  const enrolledUserIds = new Set(
-    enrollments.map((e) => String(e.userId)),
-  );
+  const enrolledUserIds = new Set(enrollments.map((e) => String(e.userId)));
 
   return claims.filter((claim) => enrolledUserIds.has(String(claim.userId)))
     .length;
 };
 
-seatClaimSchema.statics.createClaim = async function ({
+// Checkout uses the same read-only decision as enrollment. A student's pass
+// can cover only this classroom, including when returning after removal.
+seatClaimSchema.statics.findFunding = async function ({
   classroom,
   member,
-  source,
-  seatPool,
-  rosterSeat,
-  orgSeatReservationId,
-  createdBy,
-  metadata = {},
+  studentEmail,
+  session = null,
 }) {
-  const existing = await this.findActiveClaim(classroom._id, member._id);
-  if (existing) {
-    return { claim: existing, decision: "already_claimed" };
-  }
-
-  const claim = new this({
+  const SeatPool = require("./seatPool.model");
+  const Reservation = require("./orgSeatReservation.model");
+  const organization = classroom.organization;
+  const scope = {
+    organization,
     classroomId: classroom._id,
     userId: member._id,
-    seatPoolId: seatPool?._id,
-    rosterSeatId: rosterSeat?._id,
-    orgSeatReservationId,
-    source,
+  };
+  const active = await this.findOne({ ...scope, status: "active" }).session(
+    session,
+  );
+  if (active) return { claim: active, decision: "already_claimed" };
+  const held = await this.findOne({
+    ...scope,
+    status: "held",
+    source: { $in: STUDENT_PAID_SOURCES },
+  })
+    .sort({ claimedAt: -1 })
+    .session(session);
+  if (held) return { claim: held, decision: "student_returning" };
+
+  if (classroom.fundingMode==="student") return null;
+  const teacherId=classroom.fundingMode==="professor" ? classroom.ownership : null;
+  if (classroom.fundingMode==="professor" && !teacherId) throw new Error("Missing classroom owner.");
+  const pool = await SeatPool.findOne({
+    organization,teacherId,
+    planKey: PLAN_KEYS.ORG_SEATS,
+    status: { $in: ["active", "manual"] },
+  }).session(session);
+  if (!pool || pool.usedSeats >= pool.totalSeats) return null;
+
+  const email = Reservation.normalizeEmail(studentEmail || member.email);
+  const reserved =
+    email &&
+    (await Reservation.findReservedForEmail(organization, email,teacherId).session(
+      session,
+    ));
+  if (reserved)
+    return { pool, reservation: reserved, decision: "org_reserved" };
+
+  const reservedCount = await Reservation.countDocuments({
+    organization,teacherId,
+    status: "reserved",
+  }).session(session);
+  if (pool.usedSeats + reservedCount >= pool.totalSeats) return null;
+
+  // A released reservation may follow its original user to an available
+  // seat, but cannot consume an email reservation belonging to someone else.
+  const released = await Reservation.findOne({
+    organization,teacherId,
+    status: "claimed",
+    claimedBy: member._id,
+    claimedClassroomId: null,
+  }).session(session);
+  if (released)
+    return { pool, reservation: released, decision: "org_reserved" };
+  return { pool, decision: "org_prepaid" };
+};
+
+// Resolve the funding source and write the debit, reservation and claim
+// together. Concurrent joins retry against the committed classroom claim.
+seatClaimSchema.statics.applyFunding = async function ({
+  classroom,
+  member,
+  studentEmail,
+  rosterSeat,
+  clerkUserId,
+  manual = false,
+  reason,
+}) {
+  const RosterSeat = require("./rosterSeat.model");
+  const scope = {
     organization: classroom.organization,
-    createdBy,
-    updatedBy: createdBy,
-    metadata,
-  });
+    classroomId: classroom._id,
+    userId: member._id,
+  };
+  try {
+    return await this.db.transaction(async (session) => {
+      const funding = await this.findFunding({
+        classroom,
+        member,
+        studentEmail,
+        session,
+      });
+      if (!funding) {
+        if (manual)
+          throw makeLicensingError(
+            "No prepaid seat available. Buy seats or invite this student to pay for the class.",
+            409,
+            "NO_SEATS_AVAILABLE",
+          );
+        throw makeLicensingError(
+          "Payment is required to join this classroom.",
+          402,
+          "PAYMENT_REQUIRED",
+          {
+            classroomId: classroom._id,
+            organizationId: classroom.organization,
+            planKey: PLAN_KEYS.STUDENT_CLASS_PASS,
+          },
+        );
+      }
+      if (funding.decision === "already_claimed") return funding;
 
-  await claim.save();
-
-  if (rosterSeat) {
-    rosterSeat.status = "claimed";
-    rosterSeat.claimedBy = member._id;
-    rosterSeat.claimedAt = new Date();
-    rosterSeat.updatedBy = createdBy;
-    await rosterSeat.save();
+      const { pool, reservation } = funding;
+      let claim = funding.claim;
+      if (pool) {
+        // Writing the pool serializes concurrent claims on the last seat.
+        pool.usedSeats += 1;
+        pool.updatedBy = clerkUserId;
+        await pool.save({ session });
+        if (reservation) {
+          reservation.status = "claimed";
+          reservation.claimedBy = member._id;
+          reservation.claimedAt = new Date();
+          reservation.claimedClassroomId = classroom._id;
+          reservation.updatedBy = clerkUserId;
+          await reservation.save({ session });
+        }
+        claim = new this({
+          ...scope,
+          seatPoolId: pool._id,
+          orgSeatReservationId: reservation?._id,
+          source:
+            manual && !reservation ? "teacher_assigned" : funding.decision,
+          createdBy: clerkUserId,
+          metadata: manual ? { grantedBy: clerkUserId, reason } : {},
+        });
+      }
+      if (rosterSeat) {
+        const attached = await RosterSeat.updateOne(
+          {
+            _id: rosterSeat._id,
+            organization: scope.organization,
+            classroomId: scope.classroomId,
+            status: "reserved",
+          },
+          {
+            $set: {
+              status: "claimed",
+              claimedBy: member._id,
+              claimedAt: new Date(),
+              updatedBy: clerkUserId,
+            },
+          },
+          { session },
+        );
+        if (!attached.matchedCount)
+          throw makeLicensingError(
+            "Roster entry unavailable.",
+            409,
+            "ROSTER_ONLY",
+          );
+      }
+      claim.status = "active";
+      claim.rosterSeatId = rosterSeat?._id;
+      claim.updatedBy = clerkUserId;
+      await claim.save({ session });
+      return { claim, pool, decision: pool ? claim.source : funding.decision };
+    });
+  } catch (error) {
+    // A Stripe confirmation can race a prepaid join. The losing transaction
+    // rolls back, including its pool debit.
+    if (error.code !== 11000) throw error;
+    const claim = await this.findOne({ ...scope, status: "active" });
+    if (!claim) throw error;
+    return { claim, decision: "already_claimed" };
   }
-
-  return { claim, decision: source };
 };
 
 seatClaimSchema.statics.claimSeatOrRequireCheckout = async function ({
@@ -427,10 +414,7 @@ seatClaimSchema.statics.claimSeatOrRequireCheckout = async function ({
   studentId,
   joinSource = "invite_link",
 }) {
-  const RosterSeat = require("./rosterSeat.model");
-  const OrgSeatReservation = require("./orgSeatReservation.model");
-  const SeatPool = require("./seatPool.model");
-
+  const policy = require("./enrollmentWindow");
   const existing = await this.findActiveClaim(classroom._id, member._id);
   if (existing) {
     return { allowed: true, claim: existing, decision: "already_claimed" };
@@ -438,28 +422,12 @@ seatClaimSchema.statics.claimSeatOrRequireCheckout = async function ({
 
   const joinPolicy = classroom.joinPolicy || "invite_link";
 
-  const lookupEmail = studentEmail || this.getPrimaryEmail(member);
-  let rosterSeat = null;
-
-  if (lookupEmail) {
-    rosterSeat = await RosterSeat.findReservableForEmail(
-      classroom._id,
-      lookupEmail,
-      organization._id,
-    );
-  }
-
-  if (!rosterSeat && studentId && !require("./enrollmentWindow").expired(classroom)) {
-    rosterSeat = await RosterSeat.findOne({
-      classroomId: classroom._id,
-      organization: organization._id,
-      studentId: studentId.trim(),
-      status: "reserved",
-    });
-  }
-
-  const reservedAfterDeadline =
-    !!rosterSeat && require("./enrollmentWindow").expired(classroom);
+  const rosterSeat = await policy.joinReservation(
+    classroom,
+    studentEmail || this.getPrimaryEmail(member),
+    studentId,
+  );
+  const reservedAfterDeadline = !!rosterSeat && policy.expired(classroom);
   assertJoinPolicyAllowed({
     classroom,
     organization,
@@ -473,105 +441,14 @@ seatClaimSchema.statics.claimSeatOrRequireCheckout = async function ({
     joinPolicy,
   });
 
-  const reusableStudentClaim = await this.findReusableStudentClaimForJoin({
-    organizationId: organization._id,
-    userId: member._id,
-    targetClassroomId: classroom._id,
-  });
-
-  if (reusableStudentClaim) {
-    const repointed = await this.repointStudentClaim({
-      claim: reusableStudentClaim,
-      classroom,
-      member,
-      rosterSeat,
-      updatedBy: clerkUserId,
-    });
-    return {
-      allowed: true,
-      claim: repointed,
-      decision: "student_reused",
-    };
-  }
-
-  const reclaimedReservation = await this.reclaimOrgReservedForMember({
-    organizationId: organization._id,
-    memberId: member._id,
-    classroomId: classroom._id,
+  const funding = await this.applyFunding({
+    classroom,
+    member,
+    studentEmail,
+    rosterSeat,
     clerkUserId,
   });
-
-  if (reclaimedReservation) {
-    return {
-      allowed: true,
-      ...(await this.createClaim({
-        classroom,
-        member,
-        source: "org_reserved",
-        seatPool: reclaimedReservation.pool,
-        rosterSeat,
-        orgSeatReservationId: reclaimedReservation.reservation._id,
-        createdBy: clerkUserId,
-        metadata: { reclaimed: true },
-      })),
-      decision: "org_reserved_reclaimed",
-    };
-  }
-
-  if (lookupEmail) {
-    const namedClaim = await OrgSeatReservation.claimReservationAtomically({
-      organizationId: organization._id,
-      email: lookupEmail,
-      memberId: member._id,
-      classroomId: classroom._id,
-      clerkUserId,
-    });
-
-    if (namedClaim) {
-      return {
-        allowed: true,
-        ...(await this.createClaim({
-          classroom,
-          member,
-          source: "org_reserved",
-          seatPool: namedClaim.pool,
-          rosterSeat,
-          orgSeatReservationId: namedClaim.reservation._id,
-          createdBy: clerkUserId,
-        })),
-      };
-    }
-  }
-
-  const prepaidPool = await SeatPool.claimFloatingPrepaidSeatAtomically({
-    organizationId: organization._id,
-    createdBy: clerkUserId,
-  });
-
-  if (prepaidPool) {
-    return {
-      allowed: true,
-      ...(await this.createClaim({
-        classroom,
-        member,
-        source: "org_prepaid",
-        seatPool: prepaidPool,
-        rosterSeat,
-        createdBy: clerkUserId,
-      })),
-    };
-  }
-
-  throw makeLicensingError(
-    "Payment is required to join this classroom.",
-    402,
-    "PAYMENT_REQUIRED",
-    {
-      classroomId: classroom._id,
-      organizationId: organization._id,
-      planKey: PLAN_KEYS.STUDENT_CLASS_PASS,
-    },
-  );
+  return { allowed: true, ...funding };
 };
 
 const SeatClaim = mongoose.model("SeatClaim", seatClaimSchema);

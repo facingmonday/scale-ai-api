@@ -39,6 +39,7 @@ test("student outcome stays hidden while that student's result is calculating", 
   await controller.getScenarioOutcome(
     {
       params: { challengeId: "challenge-id" },
+      learnerClassroom: {_id:"classroom-id"},
       originalUrl: "/v1/student/outcomes/challenge-id/outcome",
       user: { _id: "student-id" },
       organization: { _id: "organization-id" },
@@ -86,6 +87,7 @@ test("immediate student outcome is visible after that student's ledger exists", 
   await controller.getScenarioOutcome(
     {
       params: { challengeId: "challenge-id" },
+      learnerClassroom: {_id:"classroom-id"},
       originalUrl: "/v1/student/outcomes/challenge-id/outcome",
       user: { _id: "student-id" },
       organization: { _id: "organization-id" },

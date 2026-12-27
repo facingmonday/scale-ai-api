@@ -6,10 +6,7 @@ exports.get = async function (req, res, next) {
   try {
     const classroomId = req.activeClassroom._id;
     const tags = await TagsModel.find({
-      $or: [
-        { classroomId },
-        { classroomId: null, organization: req.organization?._id }
-      ]
+      classroomId, organization:req.organization._id,
     })
       .sort({ title: 1 })
       .lean();
@@ -26,6 +23,7 @@ exports.create = async function (req, res) {
     const classroomId = req.activeClassroom._id;
     const { title, description, color, type, targetLevel } = req.body;
 
+    if (targetLevel==="organization") return res.status(400).json({error:"Tags belong to one classroom."});
     if (!title) {
       return res.status(400).json({ error: "Tag title is required" });
     }
@@ -34,9 +32,7 @@ exports.create = async function (req, res) {
 
     const existingTag = await TagsModel.findOne({
       slug,
-      ...(targetLevel === "organization"
-        ? { classroomId: null, organization: req.organization?._id }
-        : { classroomId })
+      classroomId, organization:req.organization._id,
     });
     if (existingTag) {
       return res.status(400).json({ error: "Tag with this name already exists in this scope" });
@@ -48,7 +44,7 @@ exports.create = async function (req, res) {
       description,
       color: color || "#808080",
       type: type || "tag",
-      classroomId: targetLevel === "organization" ? null : classroomId,
+      classroomId,
       organization: req.organization?._id,
       createdBy: req.clerkUser.id,
       updatedBy: req.clerkUser.id,

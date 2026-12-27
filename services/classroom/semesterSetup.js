@@ -23,7 +23,7 @@ async function semesterSetup(classroom) {
     Seat.find({ ...scope, status: { $ne: "revoked" } })
       .select("status studentId lmsUsername")
       .lean(),
-    SeatPool.getOrgSeatAvailability(scope.organization),
+    SeatPool.forClassroom(classroom),
     Challenge.findOne({
       ...scope,
       week: { $gt: 0 },
@@ -75,14 +75,12 @@ async function semesterSetup(classroom) {
     {
       name: "Enrollment",
       done:
-        classroom.isActive && classroom.joinPolicy !== "closed" && !shortfall,
+        classroom.isActive && classroom.joinPolicy !== "closed",
       detail:
-        (classroom.billingMode === "student_paid"
-          ? "Student paid"
-          : "Organization paid") +
+        "Students pay unless prepaid" +
         " · " +
         pool.floatingAvailable +
-        " available organization seats" +
+        " unreserved prepaid seats" +
         (shortfall ? " · Possible shortage of " + shortfall : ""),
       tab: "classAccess",
     },

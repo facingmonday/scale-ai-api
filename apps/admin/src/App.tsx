@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from "react";
 import {
   Play,
+  GraduationCap,
+  ExternalLink,
   Mail,
   Cpu,
   Terminal as TerminalIcon,
@@ -445,6 +447,15 @@ export default function App() {
               {item.label}
             </button>
           ))}
+          <a
+            className="admin-sidebar-nav-item"
+            href={new URL("/platform?teachers", import.meta.env.VITE_SCALE_APP_HOST || "http://localhost:5173").href}
+            target="_blank" rel="noopener noreferrer"
+          >
+            <GraduationCap className="admin-sidebar-nav-item-icon" />
+            Teacher Management
+            <ExternalLink size={14} aria-hidden />
+          </a>
         </nav>
 
         {/* Footer */}

@@ -50,7 +50,7 @@ function guard(scope) {
       const enrolled = await require("../enrollment/enrollment.model").exists({
         classroomId: room._id,
         organization: room.organization,
-        userId: req.user._id,
+        userId: req.user._id, role:"member",
         isRemoved: false,
       });
       if (!enrolled)

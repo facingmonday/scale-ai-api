@@ -269,7 +269,7 @@ exports.getScenarioOutcome = async function (req, res) {
       return res.status(404).json({ error: "Challenge not found" });
     }
 
-    // Get outcome
+    if (!req.learnerClassroom) await Classroom.validateAdminAccess(challenge.classroomId,req.clerkUser.id,organizationId);
     const outcome = await Outcome.getOutcomeByScenario(challengeId);
 
     if (!outcome) {

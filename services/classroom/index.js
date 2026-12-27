@@ -47,7 +47,7 @@ router.route("/:classroomId/semester-setup")
  * /v1/admin/class:
  *   post:
  *     summary: Create classroom
- *     description: Creates a new classroom. Requires org:admin role.
+ *     description: Invited teachers can create unlimited classrooms without using student seats.
  *     tags:
  *       - Classrooms
  *     security:
@@ -70,6 +70,8 @@ router.route("/:classroomId/semester-setup")
  *           application/json:
  *             schema:
  *               $ref: '#/components/schemas/Classroom'
+ *       403:
+ *         description: Invited teacher access is required for this organization.
  *   get:
  *     summary: Get all classrooms
  *     description: Get a list of all classrooms in the organization.
@@ -87,6 +89,12 @@ router.route("/:classroomId/semester-setup")
  *               items:
  *                 $ref: '#/components/schemas/Classroom'
  */
+const staff = require("../platform/staff");
+router.get("/:classroomId/teachers",requireAuth(),checkRole("org:admin"),staff.handle(staff.listStaff));
+router.route("/:classroomId/teachers/:teacherId")
+  .put(requireAuth(),checkRole("org:admin"),staff.handle(staff.changeStaff))
+  .delete(requireAuth(),checkRole("org:admin"),staff.handle(staff.changeStaff));
+
 router.post("/", requireAuth(), checkRole("org:admin"), controller.createClass);
 
 /**

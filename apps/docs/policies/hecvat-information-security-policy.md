@@ -67,7 +67,8 @@ SCALE LXP access control requirements include:
 - Unique user accounts for workforce and administrative access.
 - Role-based access control for application users.
 - Separation between student/member and instructor/admin capabilities.
-- No super admin role in the application model unless a future operational requirement is formally approved and documented.
+- Cross-school support is restricted to individually approved platform administrators with multi-factor authentication. Authorized purposes include school onboarding, teacher assignments, seat administration, classroom operations, student records and grading support.
+- Administrators use their own identities. Administrative requests must be logged and reviewed. School membership or a teaching assignment cannot confer platform access.
 - Multi-factor authentication for administrative and workforce systems where supported.
 - Timely removal or disabling of access when personnel leave or no longer require access.
 - Periodic review of privileged and sensitive access.
@@ -83,7 +84,7 @@ Authentication and authorization controls include:
 
 - Authentication required for protected application routes.
 - Authorization checks for organization-scoped, classroom-scoped, and role-scoped resources.
-- Administrative capabilities restricted to authorized instructor/admin users.
+- Instructors restricted to owned and assigned classrooms. School-wide seat management is available to approved instructors for shared balances.
 - Student/member users restricted to their own authorized class, store, submission, results, and leaderboard views.
 - Webhook verification for trusted external event sources where supported.
 - Session and token handling aligned with the authentication provider's security features.

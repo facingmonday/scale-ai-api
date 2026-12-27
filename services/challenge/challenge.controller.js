@@ -203,12 +203,14 @@ const { canStudentViewResults } = require("../ledger/studentResultAccess");
 exports.getScenarios = async function (req, res) {
   try {
     const classroomId = req.query.classroomId;
-    const challenges = await Challenge.find({ classroomId, week: { $ne: 0 } });
+    await Classroom.validateAdminAccess(classroomId,req.clerkUser.id,req.organization._id);
+    const challenges = await Challenge.find({ organization:req.organization._id, classroomId, week: { $ne: 0 } });
     res.status(200).json({
       success: true,
       data: challenges,
     });
   } catch (error) {
+    if(error.statusCode) return res.status(error.statusCode).json({error:error.message});
     console.error("Error getting challenges:", error);
     res.status(500).json({ error: error.message });
   }
@@ -229,6 +231,7 @@ exports.getScenarioById = async function (req, res) {
       return res.status(404).json({ error: "Challenge not found" });
     }
 
+    await Classroom.validateAdminAccess(challenge.classroomId,req.clerkUser.id,organizationId);
     // If a challenge is closed, we need to return stats for the challenge
     const hasNonTerminalJobs = challenge.isClosed
       ? await SimulationJob.exists({
@@ -252,6 +255,7 @@ exports.getScenarioById = async function (req, res) {
 
     res.status(200).json({ success: true, data: challenge });
   } catch (error) {
+    if(error.statusCode) return res.status(error.statusCode).json({error:error.message});
     console.error("Error getting challenge by id:", error);
     res.status(500).json({ error: error.message });
   }

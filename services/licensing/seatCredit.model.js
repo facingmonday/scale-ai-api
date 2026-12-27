@@ -2,8 +2,10 @@ const mongoose = require("mongoose");
 const baseSchema = require("../../lib/baseSchema");
 
 const seatCreditSchema = new mongoose.Schema({
-  source: { type: String, enum: ["clerk", "stripe"], required: true },
+  source: { type: String, enum: ["clerk", "stripe","platform"], required: true },
   referenceId: { type: String, required: true },
+  reversedAt: Date,
+  reversedBy: String,
   quantity: {
     type: Number,
     required: true,

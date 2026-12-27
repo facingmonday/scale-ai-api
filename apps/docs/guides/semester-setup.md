@@ -1,12 +1,14 @@
 # Launch a semester in SCALE
 
+Teacher access is by invitation only. Open the invitation from SCALE to join your organization. You can create unlimited classrooms for free. You see classes you own or are assigned to. Add approved co-teachers under **Classroom → Preferences → Teaching team**. SCALE starter templates are available to everyone teaching at the school. Your custom templates are private. Files belong to individual classrooms.
+
 Start with a registration roster and a fresh Blackboard Ultra gradebook download for the **same section**. Keep both files in approved storage. Treat review files, printouts and exports as student records.
 
 ## Set up the classroom
 
 1. **Course** — Create the classroom from Supply Chain 101 or a saved template. Check its name and section. SCALE opens Semester Setup after creation. Return through the teacher dashboard or the classroom's Semester Setup tab.
 2. **Simulation** — Inspect starting capital and operating assumptions under Starting conditions. Open Definitions to review metrics and resolve readiness warnings. Use **Preview as Student** to try a sample store, decision, receipt and result. This walkthrough runs locally without a seat.
-3. **Enrollment** — Check who pays, who may join and how many seats are available. Resolve a shortage before inviting students. Importing the roster creates entries. Students claim their seats when joining.
+3. **Enrollment** — Share a direct link and decide whether to require a matching roster entry. Each class keeps the [funding policy](./platform-administration#funding) selected when it was created. Where prepayment is enabled, use **Settings → Billing** to buy seats or reserve seats by email. Roster imports do not pay for seats. Students without coverage buy a pass when joining.
 4. **Roster** — Follow the file review below. Open enrollment can use a roster for grade matching even when a roster is optional.
 5. **Grading** — Open Default challenge points in Details and save the default before creating challenges. Each new challenge keeps its own maximum. [Review grading rules](./gradebook).
 6. **Schedule** — Set the course timezone and save. Create the first challenge and publish it or schedule publication. Confirm the deadline and lock time separately.
@@ -30,9 +32,7 @@ Select **Reopen classroom** to resume future activities. Missed challenge openin
 
 ## Plan for the next group
 
-Creating a classroom reserves one allocation. Deleting it before the first live challenge returns that reservation. Once a challenge opens, the classroom counts as used permanently. Closing, reopening or deleting a used classroom leaves your allowance unchanged.
-
-If both included classrooms ran this fall, you have zero left for new spring sections. [Contact SCALE](https://scalelxp.com/contact) to add classrooms. You can use a template to start a new group with its own roster and history. Classrooms marked **Grandfathered** keep their existing records and seats and leave your starting allowance intact.
+Use a template to start a new classroom with its own roster and history. Each new classroom needs its own student seats. A student who bought a pass keeps it for the original classroom if they leave and are eligible to rejoin. Prepaid seats can transfer only between classes that use the same balance. Removing a student returns a prepaid seat to its original balance.
 
 ## Choose what appears on the leaderboard
 

@@ -32,11 +32,6 @@ function state(room, now = new Date()) {
     enrollmentDays: room.enrollmentDays || 14,
     enrollmentEndsAt: room.enrollmentEndsAt || null,
     firstChallengeOpenedAt: room.firstChallengeOpenedAt || null,
-    allocation: !room.allocationManaged
-      ? "grandfathered"
-      : room.firstChallengeOpenedAt
-        ? "used"
-        : "reserved",
     revision: room.lifecycleRevision || 0,
   };
 }
@@ -214,8 +209,7 @@ async function change(room, input, actor, now = new Date()) {
   return state(updated, now);
 }
 
-// Save the first real opening with the challenge. A failed publish rolls back
-// the allowance and the enrollment clock. Never derive usage from active rooms.
+// The enrollment clock starts in the same transaction as the first live publication.
 async function publish(challenge, actor, now, session) {
   const Classroom = require("./classroom.model");
   const scope = {
@@ -245,13 +239,6 @@ async function publish(challenge, actor, now, session) {
     set.enrollmentEndsAt = DateTime.fromJSDate(now, { zone: zone(room) })
       .plus({ days: room.enrollmentDays })
       .toJSDate();
-    if (room.allocationManaged)
-      await require("../licensing/classroomAllowance.model").change(
-        room.organization,
-        "use",
-        actor,
-        session,
-      );
   }
   // Serialize publication with manual closure and schedule edits.
   await Classroom.updateOne(

@@ -22,7 +22,7 @@ const Enrollment = require("../enrollment/enrollment.model");
 const Member = require("../members/member.model");
 
 test("seat lifecycle integration", async (t) => {
-  await setupTestDb();
+  await setupTestDb({ replicaSet: true });
   t.after(async () => {
     await teardownTestDb();
   });
@@ -72,7 +72,7 @@ test("seat lifecycle integration", async (t) => {
     const updatedPool = await SeatPool.findById(pool._id);
     assert.equal(updatedPool.usedSeats, 0);
 
-    // stripe hold + repoint flow
+    // A paid pass is scoped to its original classroom.
     const stripeClaim = await createSeatClaim({
       classroomId: classroomA._id,
       userId,
@@ -91,22 +91,20 @@ test("seat lifecycle integration", async (t) => {
     const updatedStripeClaim = await SeatClaim.findById(stripeClaim._id);
     assert.equal(updatedStripeClaim.status, "held");
 
-    const heldClaim = await SeatClaim.findOne({
-      userId,
-      organization: org._id,
-      status: "held",
-    });
-
-    const repointed = await SeatClaim.repointStudentClaim({
-      claim: heldClaim,
-      classroom: classroomB,
-      member: { _id: userId },
-      rosterSeat: null,
-      updatedBy: clerkUserId,
-    });
-
-    assert.equal(String(repointed.classroomId), String(classroomB._id));
-    assert.equal(repointed.status, "active");
+    const member = { _id: userId };
+    const join = (classroom) =>
+      SeatClaim.claimSeatOrRequireCheckout({
+        classroom,
+        member,
+        organization: org,
+        clerkUserId,
+      });
+    const nextClass = await join(classroomB);
+    assert.equal(nextClass.claim.source, "org_prepaid");
+    const returning = await join(classroomA);
+    assert.equal(returning.claim.id, stripeClaim.id);
+    assert.equal(returning.claim.status, "active");
+    assert.equal((await SeatPool.findById(pool._id)).usedSeats, 1);
   });
 
   await t.test("teacher-open remove revokes access without changing the pool", async () => {
@@ -191,15 +189,17 @@ test("seat lifecycle integration", async (t) => {
     const updatedPool = await SeatPool.findById(pool._id);
     assert.equal(updatedPool.usedSeats, 0);
 
-    const reclaimed = await OrgSeatReservation.reclaimClaimedReservationForMember({
-      organizationId: org._id,
-      memberId: orgUserId,
-      classroomId: classroomB._id,
+    const reclaimed = await SeatClaim.claimSeatOrRequireCheckout({
+      classroom: classroomB,
+      organization: org,
+      member: { _id: orgUserId },
       clerkUserId,
     });
-
-    assert.ok(reclaimed);
-    assert.equal(String(reclaimed.reservation._id), String(reservation._id));
+    assert.equal(reclaimed.claim.source, "org_reserved");
+    assert.equal(
+      String(reclaimed.claim.orgSeatReservationId),
+      String(reservation._id),
+    );
 
     const finalPool = await SeatPool.findById(pool._id);
     assert.equal(finalPool.usedSeats, 1);
@@ -289,4 +289,113 @@ test("seat lifecycle integration", async (t) => {
     const poolAfterTransfer = await SeatPool.findById(pool._id);
     assert.equal(poolAfterTransfer.usedSeats, 3);
   });
+});
+
+test("per-classroom student funding", async (t) => {
+  await setupTestDb({ replicaSet: true });
+  t.after(teardownTestDb);
+  const organization = await createOrganization();
+  const a = await createClassroom(organization._id);
+  const b = await createClassroom(organization._id, {
+    billingMode: "teacher_paid_roster",
+    studentPaysAllowed: false,
+  });
+  const actor = "teacher";
+  const student = await createMember();
+  const join = (classroom, member, studentEmail) =>
+    SeatClaim.claimSeatOrRequireCheckout({
+      classroom,
+      organization,
+      member,
+      studentEmail,
+      clerkUserId: member.clerkUserId,
+    });
+
+  await t.test(
+    "a student pass cannot move by leaving, orphaning a claim or using teacher transfer",
+    async () => {
+      const claim = await createSeatClaim({
+        organizationId: organization._id,
+        classroomId: a._id,
+        userId: student._id,
+        overrides: { source: "stripe_student" },
+      });
+      await assert.rejects(join(b, student), { code: "PAYMENT_REQUIRED" });
+      await createEnrollment({
+        organizationId: organization._id,
+        classroomId: a._id,
+        userId: student._id,
+      });
+      await assert.rejects(
+        Enrollment.transferStudentBetweenClassrooms({
+          organizationId: organization._id,
+          fromClassroomId: a._id,
+          toClassroomId: b._id,
+          userId: student._id,
+          performedByClerkUserId: actor,
+        }),
+        { code: "SEAT_NOT_TRANSFERABLE" },
+      );
+      assert.ok(await Enrollment.findByClassAndUser(a._id, student._id));
+      assert.equal(
+        await Enrollment.findByClassAndUser(b._id, student._id),
+        null,
+      );
+      await Enrollment.leaveClassroom({
+        classroomId: a._id,
+        userId: student._id,
+        organizationId: organization._id,
+        updatedBy: actor,
+      });
+      await assert.rejects(join(b, student), { code: "PAYMENT_REQUIRED" });
+      const result = await Enrollment.grantOrgSeatAndEnroll({
+        classroom: a,
+        organization,
+        member: student,
+        grantedBy: actor,
+      });
+      assert.equal(result.claim.id, claim.id);
+      assert.equal(result.enrollment.isRemoved, false);
+      assert.equal(await Enrollment.countDocuments({ userId: student._id }), 1);
+      assert.equal(await SeatClaim.countDocuments({ userId: student._id }), 1);
+    },
+  );
+
+  const pool = await createSeatPool(organization._id, { totalSeats: 3 });
+  await t.test(
+    "manual enrollment respects reserved email seats even when all other seats are taken",
+    async () => {
+      const email = "named@example.test";
+      await OrgSeatReservation.createReservation({
+        organization,
+        email,
+        createdBy: actor,
+      });
+      const learner = await createMember();
+      await Promise.all([join(a, learner), join(a, learner)]);
+      assert.equal((await SeatPool.findById(pool._id)).usedSeats, 1);
+      const results = await Promise.allSettled([
+        join(b, learner),
+        join(b, student),
+      ]);
+      assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+      assert.equal(
+        results.find((r) => r.status === "rejected").reason.code,
+        "PAYMENT_REQUIRED",
+      );
+      assert.equal((await SeatPool.findById(pool._id)).usedSeats, 2);
+      const named = await createMember();
+      const grant = await Enrollment.grantOrgSeatAndEnroll({
+        classroom: a,
+        organization,
+        member: named,
+        studentEmail: email,
+        grantedBy: actor,
+      });
+      assert.equal(grant.claim.source, "org_reserved");
+      assert.equal((await SeatPool.findById(pool._id)).usedSeats, 3);
+      await assert.rejects(join(b, named, email), { code: "PAYMENT_REQUIRED" });
+      assert.equal((await SeatPool.findById(pool._id)).usedSeats, 3);
+    },
+  );
 });

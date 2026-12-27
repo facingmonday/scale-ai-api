@@ -58,13 +58,9 @@ export interface OrgSeatReservation {
 }
 
 export interface BillingSummary {
-  classroomCapacity?: {
-    allowed: boolean;
-    available: number;
-    used: number;
-    reserved: number;
-    limit: number;
-  };
+  fundingMode?: "shared" | "professor" | "student";
+  poolModes?: string[];
+  billingTeacherName?: string;
   seatPools: SeatPool[];
   classroomUsage: Array<{
     classroomId: string;
@@ -82,16 +78,19 @@ export interface BillingSummary {
     poolId?: string;
   };
   stripePaidSeats?: number;
-  freeTeacherLimits: {
+  freeTeacherLimits?: {
     planKey: string;
-    classroomLimit: number;
+    classroomLimit: null;
+    inviteOnly: true;
   };
 }
 
 export interface ClassroomLicensingSummary {
+  availableSeats?:number;
   classroom: {
     _id: string;
     name: string;
+    fundingMode?: "shared"|"student"|"professor";
     joinPolicy: JoinPolicy;
     allowedDomains: string[];
     allowAnonymousJoin?: boolean;

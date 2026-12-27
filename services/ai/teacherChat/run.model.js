@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const baseSchema = require("../../../lib/baseSchema");
 
 const schema = new mongoose.Schema({
+  platformActor:String,
   conversationId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: "TeacherChatConversation",

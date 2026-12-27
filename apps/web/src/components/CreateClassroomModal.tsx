@@ -86,8 +86,8 @@ const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
           newClassroomBillingMode === "teacher_paid_roster"
             ? "roster_only"
             : "invite_link",
-        studentPaysAllowed: newClassroomBillingMode === "student_paid",
-        allowAnonymousJoin: newAllowAnonymousJoin,
+        studentPaysAllowed: true,
+        allowAnonymousJoin: newClassroomBillingMode === "student_paid" && newAllowAnonymousJoin,
       });
       const newClassroom = response.data;
       if (!newClassroom || !newClassroom._id) {
@@ -204,20 +204,21 @@ const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
                 }
                 disabled={isCreating}
               >
-                <option value="student_paid">Students pay individually</option>
+                <option value="student_paid">Invitation link</option>
                 <option value="teacher_paid_roster">
-                  Teacher-paid roster seats
+                  Prepaid roster
                 </option>
               </select>
               <p className="text-text-muted text-xs mt-1">
-                You can change this later from the classroom billing settings.
+                Students pay for each classroom unless a prepaid seat is available.
               </p>
             </div>
             <div className="flex items-center gap-3">
               <input
                 id="newAllowAnonymousJoin"
                 type="checkbox"
-                checked={newAllowAnonymousJoin}
+                disabled={newClassroomBillingMode !== "student_paid"}
+                checked={newClassroomBillingMode === "student_paid" && newAllowAnonymousJoin}
                 onChange={(e) => setNewAllowAnonymousJoin(e.target.checked)}
                 className="w-4 h-4 rounded border-ui-border text-brand-teal focus:ring-brand-teal"
               />
@@ -225,7 +226,7 @@ const CreateClassroomModal: React.FC<CreateClassroomModalProps> = ({
                 htmlFor="newAllowAnonymousJoin"
                 className="text-sm font-medium text-text-primary"
               >
-                Allow anonymous students to join (anyone with the link)
+                Allow anyone with the link to join without a roster match
               </label>
             </div>
           </div>

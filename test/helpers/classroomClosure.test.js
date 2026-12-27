@@ -83,7 +83,6 @@ const Closure =
   require("../../apps/web/src/components/ClassroomClosure.tsx").default;
 const {
   ClassroomStatus,
-  Allowance,
 } = require("../../apps/web/src/components/ClassroomStatus.tsx");
 Module._load = load;
 test.afterEach(cleanup);
@@ -138,7 +137,7 @@ test("immediate closure, access change and reopen are distinct actions", async (
     ["close", "access", "reopen"],
   );
 });
-test("status describes the time and access, and an exhausted allowance offers a direct contact", () => {
+test("status describes the time and access without classroom allocations", () => {
   render(
     h(ClassroomStatus, {
       room: {
@@ -155,17 +154,5 @@ test("status describes the time and access, and an exhausted allowance offers a 
     screen.getByText(/Read-only afterward/).textContent,
     /Closes Jan/,
   );
-  render(
-    h(Allowance, {
-      capacity: {
-        available: 0,
-        used: 2,
-        reserved: 0,
-        limit: 2,
-        allowed: false,
-      },
-    }),
-  );
-  assert.ok(screen.getByText("2 used"));
-  assert.equal(screen.getByRole("link").href, "https://scalelxp.com/contact");
+  assert.equal(screen.queryByText(/allocation|reserved|grandfathered/i), null);
 });

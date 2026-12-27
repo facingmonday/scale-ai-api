@@ -191,9 +191,10 @@ test("Classroom Model Integration Tests", async (t) => {
     const resAdmin = await Classroom.validateAdminAccess(classDoc._id, "clerk-admin", orgId);
     assert.equal(resAdmin.name, "Admin Access Test");
 
-    // 3. Success as Org Admin
-    const resOrgAdmin = await Classroom.validateAdminAccess(classDoc._id, "clerk-org-admin", orgId);
-    assert.equal(resOrgAdmin.name, "Admin Access Test");
+    await assert.rejects(
+      Classroom.validateAdminAccess(classDoc._id, "clerk-org-admin", orgId),
+      /Insufficient permissions/
+    );
 
     // 4. Failure as Other User
     await assert.rejects(
@@ -1238,50 +1239,12 @@ test("Classroom Model Integration Tests", async (t) => {
     assert.equal(classroomCheck, null);
   });
 
-  await t.test("canCreateClassroom and requireCanCreateClassroom statics", async () => {
-    const orgId = new mongoose.Types.ObjectId();
-    const ownerId = new mongoose.Types.ObjectId();
-
-    const mockOrg = {
-      _id: orgId,
-    };
-
-    for (const name of ["C1", "C2", "C3"]) {
-      await new Classroom({
-        name,
-        organization: orgId,
-        ownership: ownerId,
-        createdBy: "test",
-        updatedBy: "test",
-      }).saveWithReservation();
-    }
-
-    // Check limit
-    const decision = await Classroom.canCreateClassroom({ organization: mockOrg });
-    assert.equal(decision.allowed, false);
-    assert.equal(decision.reason, "free_classroom_limit_reached");
-
+  await t.test("teacher workspaces have no quota or classroom balance", async () => {
+    const organization = { _id: new mongoose.Types.ObjectId() };
     const SeatPool = require("../licensing/seatPool.model");
-    const capacity=async()=> (await SeatPool.getBillingSummary({organization:mockOrg})).classroomCapacity;
-    assert.deepEqual(await capacity(),decision);
-
-    // requireCanCreateClassroom should throw
-    await assert.rejects(
-      Classroom.requireCanCreateClassroom({ organization: mockOrg }),
-      /No classrooms available/,
-    );
-
-    // A deactivation isn't a cancellation. Only deleting an unused classroom returns a reservation.
-    const third = await Classroom.findOneAndUpdate({organization:orgId,name:"C3"}, {isActive:false});
-    assert.equal((await capacity()).allowed,false);
-    await Classroom.deleteClassroom(third._id,orgId);
-
-    const decision2 = await Classroom.canCreateClassroom({ organization: mockOrg });
-    assert.equal(decision2.allowed, true);
-    assert.deepEqual(await capacity(),decision2);
-
-    const decision3 = await Classroom.requireCanCreateClassroom({ organization: mockOrg });
-    assert.equal(decision3.allowed, true);
+    const summary = await SeatPool.getBillingSummary({ organization });
+    assert.equal(summary.freeTeacherLimits.classroomLimit, null);
+    assert.equal(summary.classroomCapacity, undefined);
   });
 
   await t.test("getClassroomSeatSummary static", async () => {

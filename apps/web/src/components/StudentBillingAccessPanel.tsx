@@ -6,7 +6,7 @@ const REFUND_SUPPORT_NOTE =
   "For refund requests, please contact support.";
 
 function getStatusLabel(status: SeatClaim["status"]) {
-  if (status === "held") return "Available to reuse";
+  if (status === "held") return "Held for this class";
   if (status === "active") return "In use";
   return status;
 }
@@ -39,7 +39,7 @@ const StudentBillingAccessPanel: React.FC = () => {
       <div className="card">
         <h3 className="heading-md mb-1">Active Passes & Seats</h3>
         <p className="text-text-muted mb-4">
-          View the classroom seats attached to your account.
+          Each pass covers one classroom. Your teacher or institution can prepay for your seat.
         </p>
         <p className="text-text-muted text-sm mb-4">{REFUND_SUPPORT_NOTE}</p>
 
@@ -64,17 +64,14 @@ const StudentBillingAccessPanel: React.FC = () => {
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <p className="font-semibold">
-                        {claim.status === "held"
-                          ? "Unused class seat"
-                          : classroom?.name || "Classroom"}
+                        {classroom?.name || "Classroom"}
                       </p>
                       <p className="text-sm text-text-muted">
                         Source: {claim.source.replace(/_/g, " ")}
                       </p>
                       {claim.status === "held" && (
                         <p className="text-sm text-text-muted mt-1">
-                          This seat can be used for another class in this
-                          organization.
+                          This pass applies only to the original classroom. You can use it again if enrollment is open to you.
                         </p>
                       )}
                     </div>

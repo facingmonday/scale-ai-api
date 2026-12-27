@@ -18,6 +18,7 @@ function verifyWebhookSignature(rawBody, signature) {
 async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
   const sessionId = session.id;
   const metadata = session.metadata || {};
+  if (process.env.SCALE_WORKSPACE_ID && metadata.scaleWorkspace !== process.env.SCALE_WORKSPACE_ID) return {ignored:true};
   const type = metadata.type;
   const organizationId = metadata.organizationId;
   const purchaserUserId = metadata.purchaserUserId;
@@ -118,6 +119,7 @@ async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
     const creditResult = await addSeats({
       organizationId,
       quantity,
+      teacherId:metadata.teacherId || null,
       source: "stripe",
       referenceId: sessionId,
       actor: "stripe_webhook",
@@ -168,7 +170,7 @@ async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
       purchaserUserId,
     );
     // One new payment always buys one pass. A prior held pass belongs to
-    // its original payment and can be reused later without another charge.
+    // its original payment and stays bound to the purchased classroom.
     // The checkout record ID is stable across webhooks and browser retries.
     const claimScope = {
       _id: processingRecord._id,
@@ -197,6 +199,38 @@ async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
       // A different payment may have claimed the same classroom first.
       claim = await SeatClaim.findOne(claimScope);
       if (!claim) throw error;
+    }
+    // Only the server-selected roster row travels through checkout. A
+    // different sign-in email must not lose a match made by student ID.
+    if (
+      claim.status === "active" &&
+      metadata.rosterSeatId &&
+      !claim.rosterSeatId
+    ) {
+      const rosterSeat =
+        await require("../licensing/rosterSeat.model").findOneAndUpdate(
+          {
+            _id: metadata.rosterSeatId,
+            organization: organizationId,
+            classroomId,
+            $or: [
+              { status: "reserved" },
+              { status: "claimed", claimedBy: purchaserUserId },
+            ],
+          },
+          {
+            $set: {
+              status: "claimed",
+              claimedBy: purchaserUserId,
+              claimedAt: paidAt,
+              updatedBy: "stripe_webhook",
+            },
+          },
+        );
+      if (rosterSeat) {
+        claim.rosterSeatId = rosterSeat._id;
+        await claim.save();
+      }
     }
     result = { claim, held: claim.status === "held" };
   } else {
@@ -256,6 +290,7 @@ async function recordPaymentFailure(session, at) {
 }
 
 async function handleStripeWebhookEvent(event) {
+  if (process.env.SCALE_WORKSPACE_ID && event.data?.object?.metadata?.scaleWorkspace !== process.env.SCALE_WORKSPACE_ID) return {ignored:true};
   switch (event.type) {
     case "checkout.session.async_payment_failed":
       return recordPaymentFailure(

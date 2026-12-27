@@ -1,6 +1,6 @@
 # Stripe Seat Licensing
 
-Organization seat billing uses Stripe Checkout and webhooks.
+School and professor seat purchases use Stripe Checkout and signed webhooks. Use the same SCALE_WORKSPACE_ID for API and webhook processes. Session metadata preserves the original school and, when applicable, the professor. A different or missing workspace is ignored when the receiver is scoped.
 
 Organization purchases and Clerk promotional grants use the same transactional
 seat-credit service. See [organization seat credits](../licensing/README.md) for
@@ -26,7 +26,7 @@ STRIPE_PUBLISHABLE_KEY=pk_test_...
 
 ## Stripe Dashboard setup
 
-1. Create a one-time **$30** price on your seat product and copy the `price_...` ID into `STRIPE_SEAT_PRICE_ID`.
+1. Verify the approved one-time price on your seat product and copy the `price_...` ID into `STRIPE_SEAT_PRICE_ID`.
 2. Add a webhook endpoint pointing to your webhooks service:
    - Production: `https://<webhooks-host>/v1/webhooks/stripe`
    - Local: use Stripe CLI (below)
@@ -51,13 +51,13 @@ stripe trigger checkout.session.completed
 
 ## Flow summary
 
-- Org admins purchase seats via `POST /v1/licensing/org/checkout`.
-- Teachers can manually enroll students without checkout in "Anyone with link"
-  classrooms; students joining themselves still require an organization seat or
-  individual payment.
-- Students in seat-backed enrollment modes hit the paywall via `POST /v1/licensing/student/checkout` when no organization seat is available.
-- Webhooks grant org pool capacity or create a per-classroom `SeatClaim`.
-- Seat-backed classroom enrollments consume one prepaid org seat when available.
+- Approved teachers and platform administrators purchase seats via `POST /v1/licensing/org/checkout`.
+- Invited teachers can create unlimited classrooms. Their own access is free.
+- A student pass covers only the purchased classroom. A student can use the same pass when eligible to rejoin that class.
+- SCALE checks for an existing pass, a reserved seat and an unreserved seat from the classroom’s balance before asking for payment.
+- Manual enrollment requires an existing pass or prepaid seat. A roster entry or private link alone never pays for enrollment.
+- Without coverage, students pay once through Stripe Checkout. If a seat becomes available, checkout returns 409 SEAT_AVAILABLE so the student can retry joining.
+- Paid webhooks credit the selected balance or a student pass for the purchased classroom.
 
 ## Security
 

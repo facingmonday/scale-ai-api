@@ -124,9 +124,10 @@ test("fresh seed, common opening ledger, two rounds, retries and late enrollment
   };
   assert.equal((await change(id(), 200)).statusCode, 404);
   assert.equal((await change(organization, -1)).statusCode, 400);
-  assert.equal((await change(organization, 200)).statusCode, 200);
+  // School copies of SCALE starter templates are read-only.
+  assert.equal((await change(organization, 200)).statusCode, 404);
   const updated = await Template.findById(template._id);
-  assert.equal(updated.payload.startingCapital, 200);
+  assert.equal(updated.payload.startingCapital, 12345.67);
   assert.deepEqual(
     updated.payload.operatingDefaults,
     template.payload.operatingDefaults,

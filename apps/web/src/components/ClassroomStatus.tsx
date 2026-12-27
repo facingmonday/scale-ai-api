@@ -1,16 +1,13 @@
 import { useEffect, useRef } from "react";
 import type { Classroom, ClassroomLifecycle } from "@/types/classroom";
-import type { BillingSummary } from "@/types/licensing";
 import { useAuth } from "@/context/AuthContext";
 
 import { displayDate } from "../utils/classroomDate";
 
 export function ClassroomStatus({
   room,
-  teacher = false,
 }: {
   room: Classroom;
-  teacher?: boolean;
 }) {
   const info = room.lifecycle;
   const ended = info?.status === "closed";
@@ -25,9 +22,6 @@ export function ClassroomStatus({
       >
         {ended ? "Closed" : room.isActive === false ? "Inactive" : "Open"}
       </span>
-      {teacher && info && (
-        <span className="text-text-muted capitalize">{info.allocation}</span>
-      )}
       {info?.closesAt && (
         <span className="text-text-secondary">
           {ended ? "Closed" : "Closes"}{" "}
@@ -35,35 +29,6 @@ export function ClassroomStatus({
           {info.closedAccess === "none" ? "No learner access" : "Read-only"}
           {!ended && " afterward"}
         </span>
-      )}
-    </div>
-  );
-}
-
-export function Allowance({
-  capacity,
-}: {
-  capacity: BillingSummary["classroomCapacity"];
-}) {
-  if (!capacity) return null;
-  return (
-    <div
-      role="status"
-      className="text-sm mb-4 flex flex-wrap items-center gap-x-4 gap-y-2"
-    >
-      <strong>Classrooms</strong>
-      <span>{capacity.available} available</span>
-      <span>{capacity.reserved} reserved</span>
-      <span>{capacity.used} used</span>
-      {!capacity.allowed && (
-        <a
-          className="font-semibold underline text-brand-blue"
-          href="https://scalelxp.com/contact"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Contact SCALE for more classrooms
-        </a>
       )}
     </div>
   );

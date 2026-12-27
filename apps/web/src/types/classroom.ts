@@ -35,7 +35,6 @@ export interface ClassroomLifecycle {
   enrollmentDays: number;
   enrollmentEndsAt: string | null;
   firstChallengeOpenedAt: string | null;
-  allocation: "grandfathered" | "reserved" | "used";
   revision: number;
 }
 

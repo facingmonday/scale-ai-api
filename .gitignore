@@ -48,3 +48,6 @@ apps/web/dist/
 **/.vitepress/cache/
 apps/docs/.vitepress/cache/
 apps/docs/.vitepress/dist/
+
+# Private local production backups
+/.production-backups/

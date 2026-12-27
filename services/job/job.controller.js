@@ -589,11 +589,10 @@ exports.processPendingJobs = async function (req, res) {
     const organizationId = req.organization._id;
     const clerkUserId = req.clerkUser.id;
 
-    // Verify admin access (any class)
-    // This is a system-level operation, so we'll allow org admins
-    // In production, you might want to add additional checks
-
     const pendingQuery = {
+      ...(!req.platform && {classroomId:{$in:await require("../enrollment/enrollment.model").distinct("classroomId",{
+        userId:req.user._id,organization:organizationId,isRemoved:false,role:"admin"
+      })}}),
       status: "pending",
       dryRun: false,
       organization: organizationId,

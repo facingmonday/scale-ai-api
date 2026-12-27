@@ -56,7 +56,8 @@ test("member detail includes the active classroom enrollment student ID", async 
   await clearCollections();
 
   const org = await createOrganization();
-  const classroom = await createClassroom(org._id);
+  const teacher = await createMember();
+  const classroom = await createClassroom(org._id,{ownership:teacher._id});
   const member = await createMember({
     organizationMemberships: [
       {
@@ -90,7 +91,7 @@ test("member detail includes the active classroom enrollment student ID", async 
 
   await controller.getMemberById(
     {
-      organization: org,
+      organization: org,clerkUser:{id:teacher.clerkUserId},
       activeClassroom: classroom,
       params: { id: member._id.toString() },
       query: {},
@@ -140,7 +141,8 @@ test("member detail falls back to the same-classroom profile student ID", async 
   await clearCollections();
 
   const org = await createOrganization();
-  const classroom = await createClassroom(org._id);
+  const teacher = await createMember();
+  const classroom = await createClassroom(org._id,{ownership:teacher._id});
   const member = await createMember({
     organizationMemberships: [
       {
@@ -183,7 +185,7 @@ test("member detail falls back to the same-classroom profile student ID", async 
 
   await controller.getMemberById(
     {
-      organization: org,
+      organization: org,clerkUser:{id:teacher.clerkUserId},
       params: { id: member._id.toString() },
       query: { classroomId: classroom._id.toString() },
     },

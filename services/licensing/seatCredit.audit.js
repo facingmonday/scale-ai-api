@@ -34,7 +34,7 @@ async function auditSeatCredits(connection) {
       },
       {
         $group: {
-          _id: "$organization",
+          _id: {organization:"$organization",teacherId:{$ifNull:["$teacherId",null]}},
           count: { $sum: 1 },
           pools: {
             $push: {
@@ -55,7 +55,7 @@ async function auditSeatCredits(connection) {
       { $match: { status: { $in: ["reserved", "claimed"] } } },
       {
         $group: {
-          _id: { organization: "$organization", email: "$email" },
+          _id: { organization: "$organization", teacherId:{$ifNull:["$teacherId",null]},email: "$email" },
           count: { $sum: 1 },
           reservations: { $push: "$_id" },
         },

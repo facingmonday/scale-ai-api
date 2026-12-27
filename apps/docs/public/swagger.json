@@ -699,7 +699,9 @@
             ]
           },
           "studentPaysAllowed": {
-            "type": "boolean"
+            "type": "boolean",
+            "deprecated": true,
+            "description": "Legacy setting. Students pay when no prepaid seat or class pass is available."
           },
           "allowedDomains": {
             "type": "array",
@@ -1565,6 +1567,596 @@
         }
       }
     },
+    "/v1/platform/teachers": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "List current workspace schools with active and suspended teachers, pending invitations and seat availability",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Teacher directory grouped by school"
+          },
+          "403": {
+            "description": "Allowlisted account and MFA required"
+          }
+        }
+      }
+    },
+    "/v1/platform/organizations": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "List active workspace schools, staff counts, enrollments and prepaid balances",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Schools available to the verified platform administrator"
+          },
+          "403": {
+            "description": "Allowlisted account and MFA required"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Create a private school with starter templates",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "fundingMode"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "fundingMode": {
+                    "type": "string",
+                    "enum": [
+                      "shared",
+                      "professor",
+                      "student"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created school"
+          }
+        }
+      }
+    },
+    "/v1/platform/organizations/{id}": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Inspect teachers, pending invitations, classrooms and seat pools",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "School details"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Update name and fundingMode for future classrooms",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "fundingMode"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "fundingMode": {
+                    "type": "string",
+                    "enum": [
+                      "shared",
+                      "professor",
+                      "student"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated school"
+          }
+        }
+      }
+    },
+    "/v1/platform/organizations/{id}/invitations": {
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Invite an instructor by email",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Invited"
+          },
+          "409": {
+            "description": "Already invited or a teacher at this school"
+          }
+        }
+      }
+    },
+    "/v1/platform/organizations/{id}/invitations/{invitationId}": {
+      "delete": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Cancel or resend a pending teacher invitation",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "invitationId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "resend",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Invitation revoked or reissued"
+          }
+        }
+      }
+    },
+    "/v1/platform/organizations/{id}/teachers/{teacherId}": {
+      "patch": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Suspend or restore teaching access at this school while preserving assignments",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "teacherId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "suspended"
+                ],
+                "properties": {
+                  "suspended": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current suspension state"
+          },
+          "403": {
+            "description": "Platform administrator and approved school teacher required"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Revoke membership and teaching assignments after ownership transfers",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "teacherId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoked"
+          },
+          "409": {
+            "description": "Transfer owned classrooms first"
+          }
+        }
+      }
+    },
+    "/v1/platform/organizations/{id}/credits": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "View a seat balance and its complimentary grant history including reversals",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "teacherId",
+            "description": "Omit for the shared school balance",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Seat availability and administrative credits for this balance"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Issue a prepaid seat credit once per reference for this school",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "quantity",
+                  "referenceId"
+                ],
+                "properties": {
+                  "quantity": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "referenceId": {
+                    "type": "string"
+                  },
+                  "teacherId": {
+                    "type": "string",
+                    "description": "Required for professor balances"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Credit result and new total"
+          },
+          "409": {
+            "description": "Conflicting reference or inactive mode"
+          }
+        }
+      }
+    },
+    "/v1/platform/organizations/{id}/credits/{creditId}": {
+      "delete": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Reverse a full complimentary grant once and retain the credit record",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "creditId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reversed or already reversed"
+          },
+          "404": {
+            "description": "No such platform grant at this school"
+          },
+          "409": {
+            "description": "Balance inactive or insufficient unused and unreserved seats"
+          }
+        }
+      }
+    },
+    "/v1/platform/events": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Review the 150 most recent administrative requests",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Activity list"
+          }
+        }
+      }
+    },
+    "/v1/admin/class/{classroomId}/teachers": {
+      "get": {
+        "tags": [
+          "Classrooms"
+        ],
+        "summary": "List approved school teachers and current assignments as owner or platform administrator",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "in": "path",
+            "name": "classroomId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Teachers and assignment IDs"
+          }
+        }
+      }
+    },
+    "/v1/admin/class/{classroomId}/teachers/{teacherId}": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "classroomId",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "in": "path",
+          "name": "teacherId",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "tags": [
+          "Classrooms"
+        ],
+        "summary": "Assign a co-teacher or transfer ownership as platform administrator",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "owner": {
+                    "type": "boolean",
+                    "default": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Assigned"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Classrooms"
+        ],
+        "summary": "Remove a co-teacher",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed"
+          }
+        }
+      }
+    },
     "/v1/admin/outcomes/{challengeId}/outcome": {
       "post": {
         "summary": "Set global challenge outcome",
@@ -1824,87 +2416,6 @@
                 }
               }
             }
-          }
-        }
-      },
-      "post": {
-        "summary": "Create a new organization",
-        "description": "Create a new organization under the user's account.",
-        "tags": [
-          "Organizations"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "name"
-                ],
-                "properties": {
-                  "name": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Organization created.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Organization"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/organizations/{organizationId}/join": {
-      "post": {
-        "summary": "Join an organization",
-        "description": "Request to join a specific organization by its ID.",
-        "tags": [
-          "Organizations"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "organizationId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Joined successfully.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Organization"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Organization not found."
           }
         }
       }
@@ -2223,387 +2734,6 @@
         }
       }
     },
-    "/v1/members": {
-      "post": {
-        "summary": "Create a new member",
-        "description": "Creates a new user/member within the active organization. Requires org:admin role.",
-        "tags": [
-          "Members"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "firstName",
-                  "lastName",
-                  "role"
-                ],
-                "properties": {
-                  "email": {
-                    "type": "string"
-                  },
-                  "firstName": {
-                    "type": "string"
-                  },
-                  "lastName": {
-                    "type": "string"
-                  },
-                  "role": {
-                    "type": "string",
-                    "enum": [
-                      "admin",
-                      "member"
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Member created successfully.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Member"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request."
-          }
-        }
-      },
-      "get": {
-        "summary": "Get all organization members",
-        "description": "Returns a list of all members within the active organization. Requires org:admin role.",
-        "tags": [
-          "Members"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List of members.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Member"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/members/search": {
-      "get": {
-        "summary": "Search members",
-        "description": "Search organization members by name or email. Requires org:admin role.",
-        "tags": [
-          "Members"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "q",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Search results.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Member"
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/members/stats": {
-      "get": {
-        "summary": "Get member statistics",
-        "description": "Get statistics regarding active members in the organization. Requires org:admin role.",
-        "tags": [
-          "Members"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Statistics object."
-          }
-        }
-      }
-    },
-    "/v1/members/{id}/organization-membership": {
-      "put": {
-        "summary": "Update organization membership role",
-        "description": "Change a member's organization role (e.g. admin vs member). Requires org:admin role.",
-        "tags": [
-          "Members"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "role"
-                ],
-                "properties": {
-                  "role": {
-                    "type": "string",
-                    "enum": [
-                      "admin",
-                      "member"
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Membership role updated."
-          }
-        }
-      }
-    },
-    "/v1/members/{id}": {
-      "get": {
-        "summary": "Get member by ID",
-        "description": "Retrieve detailed information for a specific member by their Mongoose ID. Requires org:admin role.",
-        "tags": [
-          "Members"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Member profile.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Member"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Member not found."
-          }
-        }
-      },
-      "put": {
-        "summary": "Update member profile",
-        "description": "Update profile fields for a member. Requires org:admin role.",
-        "tags": [
-          "Members"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "firstName": {
-                    "type": "string"
-                  },
-                  "lastName": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Member updated.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Member"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "summary": "Remove member",
-        "description": "Remove a member from the organization. Requires org:admin role.",
-        "tags": [
-          "Members"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Member removed."
-          }
-        }
-      }
-    },
-    "/v1/members/add-existing": {
-      "post": {
-        "summary": "Add an existing Clerk user",
-        "description": "Add a user who already has a Clerk account to the organization. Requires org:admin role.",
-        "tags": [
-          "Members"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "email",
-                  "role"
-                ],
-                "properties": {
-                  "email": {
-                    "type": "string"
-                  },
-                  "role": {
-                    "type": "string",
-                    "enum": [
-                      "admin",
-                      "member"
-                    ]
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "User added successfully."
-          }
-        }
-      }
-    },
-    "/v1/members/export": {
-      "post": {
-        "summary": "Export members as CSV",
-        "description": "Generates and triggers a file export of the active members list in CSV format. Requires org:admin role.",
-        "tags": [
-          "Members"
-        ],
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "File download trigger."
-          }
-        }
-      }
-    },
     "/v1/licensing/plans": {
       "get": {
         "summary": "Get licensing subscription plans",
@@ -2664,7 +2794,33 @@
     "/v1/licensing/student/checkout": {
       "post": {
         "summary": "Create student checkout session",
-        "description": "Initializes a Stripe checkout flow for a student seat.",
+        "description": "Creates a checkout for one classroom after checking roster access and existing coverage.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "classroomId"
+                ],
+                "properties": {
+                  "classroomId": {
+                    "type": "string"
+                  },
+                  "orgId": {
+                    "type": "string",
+                    "description": "Clerk organization from a classroom invitation."
+                  },
+                  "studentId": {
+                    "type": "string",
+                    "description": "Optional roster match before enrollment ends. Email reservations still require the matching account email."
+                  }
+                }
+              }
+            }
+          }
+        },
         "tags": [
           "Licensing"
         ],
@@ -2676,6 +2832,9 @@
         "responses": {
           "200": {
             "description": "Session URL metadata."
+          },
+          "409": {
+            "description": "A class pass or prepaid seat is available. Retry joining without checkout."
           }
         }
       }
@@ -2683,7 +2842,7 @@
     "/v1/licensing/org/checkout": {
       "post": {
         "summary": "Create org seat checkout session",
-        "description": "Initializes a Stripe checkout flow for org admin seat purchase.",
+        "description": "Purchase shared or professor seats as an approved teacher or authorized platform administrator.",
         "tags": [
           "Licensing"
         ],
@@ -4602,7 +4761,7 @@
     "/v1/admin/classroom-templates": {
       "get": {
         "summary": "List classroom templates",
-        "description": "Fetch all templates configured in the organization. Requires org:admin role.",
+        "description": "List SCALE starter templates and the authenticated teacher’s own custom templates.",
         "tags": [
           "Classroom Templates"
         ],
@@ -4995,7 +5154,7 @@
     "/v1/admin/class": {
       "post": {
         "summary": "Create classroom",
-        "description": "Creates a new classroom. Requires org:admin role.",
+        "description": "Invited teachers can create unlimited classrooms without using student seats.",
         "tags": [
           "Classrooms"
         ],
@@ -5032,6 +5191,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Invited teacher access is required for this organization."
           }
         }
       },

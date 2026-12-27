@@ -152,9 +152,7 @@ const ClassroomStudentTransferDialog: React.FC<
       <div className="flex flex-col gap-4">
         {error ? <p className="text-danger font-medium">{error}</p> : null}
         <p className="text-text-muted">
-          Move <strong>{studentLabel}</strong> to another classroom in your
-          organization. Their organization seat will move with them — no
-          additional seat is consumed.
+          Move <strong>{studentLabel}</strong> to a classroom you manage using the same prepaid balance. Individual passes stay with the original class.
         </p>
         <div>
           <label className="label" htmlFor="transfer-target-classroom">

@@ -25,6 +25,8 @@ for (const environment of ["dev", "prod"]) {
       const env = Object.fromEntries(
         spec.envs.map((item) => [item.key, item.value]),
       );
+      assert.equal(env.MONGO_DB,"scale_"+environment+"_spring_2027");
+      assert.equal(env.SCALE_WORKSPACE_ID,"spring-2027");
       assert.equal(env.OPENAI_WEBHOOK_SECRET, undefined);
       assert.equal(env.TEACHER_ASSISTANT_ENABLED, "true");
       assert.equal(env.STUDENT_ASSISTANT_ENABLED, "true");

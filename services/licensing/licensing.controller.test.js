@@ -5,6 +5,7 @@ const Classroom = require("../classroom/classroom.model");
 const Enrollment = require("../enrollment/enrollment.model");
 const Member = require("../members/member.model");
 const Organization = require("../organizations/organization.model");
+const SeatClaim = require("./seatClaim.model");
 const stripeService = require("../stripe/stripe.service");
 const { PLAN_CATALOG } = require("./planCatalog");
 
@@ -171,12 +172,26 @@ test("licensing controller", async (t) => {
     assert.equal(retrieveSession.mock.callCount(), 1);
   });
 
+  await t.test("checkout refuses a pass or prepaid seat that became available after join", async (t) => {
+    configureStripe(t);
+    const req = createRequest({ classroomId: "507f1f77bcf86cd799439012" });
+    t.mock.method(Classroom, "findOne", async () => ({ _id: req.body.classroomId, organization: req.organization._id }));
+    t.mock.method(SeatClaim, "findFunding", async () => ({ decision: "org_reserved" }));
+    const create = t.mock.method(stripeService.getStripeClient().checkout.sessions, "create", async () => assert.fail());
+    const res = createResponse();
+    await controller.createStudentCheckout(req, res, assert.fail);
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.code, "SEAT_AVAILABLE");
+    assert.equal(create.mock.callCount(), 0);
+  });
+
   await t.test("student checkout resolves the join-link organization before membership", async (t) => {
     configureStripe(t);
     const organization = {
       _id: "507f1f77bcf86cd799439011",
       clerkOrganizationId: "org_test",
     };
+    t.mock.method(SeatClaim, "findFunding", async () => null);
     const classroom = {
       _id: "507f1f77bcf86cd799439012",
       organization: organization._id,
@@ -228,6 +243,7 @@ test("licensing controller", async (t) => {
 
   await t.test("configured student checkout creates a Stripe session", async (t) => {
     configureStripe(t);
+    t.mock.method(SeatClaim, "findFunding", async () => null);
     const classroom = {
       _id: "507f1f77bcf86cd799439012",
       organization: "507f1f77bcf86cd799439011",
@@ -305,7 +321,7 @@ test("licensing controller", async (t) => {
       _id: "507f191e810c19729de860eb",
       getOrganizationMembership: () => ({ id: "orgmem_test" }),
     };
-    const grantResult = { decision: "manual_comp" };
+    const grantResult = { decision: "teacher_assigned" };
     t.mock.method(Classroom, "validateAdminAccess", async () => classroom);
     const findMember = t.mock.method(Member, "findByEmail", async () => member);
     const grantSeat = t.mock.method(
@@ -349,7 +365,7 @@ test("licensing controller", async (t) => {
     const grantSeat = t.mock.method(
       Enrollment,
       "grantOrgSeatAndEnroll",
-      async () => ({ decision: "manual_comp" }),
+      async () => ({ decision: "teacher_assigned" }),
     );
     const req = createRequest({
       email: "outsider@example.com",

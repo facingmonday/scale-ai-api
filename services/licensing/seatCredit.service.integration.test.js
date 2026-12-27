@@ -688,7 +688,7 @@ test("shared seat credits", async (t) => {
       );
       assert.equal((await join(third)).claim.source, "org_prepaid");
       assert.equal(
-        (await SeatPool.getBillingSummary({ organization: org, user: first }))
+        (await SeatPool.getBillingSummary({ organization: org, user: first,teacher:true }))
           .orgSeatSummary.totalSeats,
         2,
       );
@@ -753,7 +753,7 @@ test("shared seat credits", async (t) => {
     "preflight catches duplicate active reservations before the corrected index is built",
     async () => {
       const org = await createOrganization();
-      await OrgSeatReservation.collection.dropIndex("organization_1_email_1");
+      await OrgSeatReservation.collection.dropIndex("organization_1_teacherId_1_email_1");
       try {
         await OrgSeatReservation.create([
           {

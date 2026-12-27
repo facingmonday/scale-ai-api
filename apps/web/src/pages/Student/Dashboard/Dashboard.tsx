@@ -25,13 +25,9 @@ import challengeService from "../../../services/challenge";
 import enrollmentService from "../../../services/enrollment";
 import { ClassroomStatus } from "@/components/ClassroomStatus";
 import classroomService from "../../../services/classroom";
-import licensingService from "../../../services/licensing";
+
 import profileService from "../../../services/profile";
 import type { ClassroomWithVirtuals } from "../../../types/classroom";
-import {
-  canSelfJoinFromClassList,
-  getClassListJoinHint,
-} from "../../../utils/classroomJoin";
 import {
   unwrap,
   normalizeScenarioId,
@@ -189,12 +185,6 @@ const Dashboard: React.FC = () => {
 
   // Classroom Selector States for Student (when activeClassroom is null)
   const [classrooms, setClassrooms] = useState<ClassroomWithVirtuals[]>([]);
-  const [orgClassrooms, setOrgClassrooms] = useState<ClassroomWithVirtuals[]>(
-    []
-  );
-  const [enrolledClassroomIds, setEnrolledClassroomIds] = useState<Set<string>>(
-    new Set()
-  );
   const [studentProfiles, setStudentProfiles] = useState<Record<string, Profile | null>>({});
   const [studentScenarios, setStudentScenarios] = useState<Record<string, {
     challenge: ScenarioWithVariables | null;
@@ -205,10 +195,6 @@ const Dashboard: React.FC = () => {
   const [joiningClassroomId, setJoiningClassroomId] = useState<string | null>(
     null
   );
-  const [checkoutClassroomId, setCheckoutClassroomId] = useState<string | null>(
-    null
-  );
-  const [isStartingCheckout, setIsStartingCheckout] = useState(false);
   const [leavingClassroomId, setLeavingClassroomId] = useState<string | null>(
     null
   );
@@ -221,17 +207,6 @@ const Dashboard: React.FC = () => {
       const myClassesData = await enrollmentService.getMyClasses();
       const enrolledClassrooms = myClassesData.data || [];
       setClassrooms(enrolledClassrooms);
-
-      const orgClassroomsData = await classroomService.getAll();
-      const allOrgClassrooms = orgClassroomsData.data || orgClassroomsData || [];
-
-      const enrolledIds = enrolledClassrooms.map(
-        (c: ClassroomWithVirtuals) =>
-          c._id || (c as ClassroomWithVirtuals & { id?: string }).id
-      );
-      setEnrolledClassroomIds(new Set(enrolledIds.filter(Boolean) as string[]));
-
-      setOrgClassrooms(allOrgClassrooms);
 
       // Fetch stats for each enrolled classroom in parallel
       const profilesMap: Record<string, Profile | null> = {};
@@ -283,7 +258,8 @@ const Dashboard: React.FC = () => {
 
   useEffect(() => {
     if (!activeClassroom) {
-      void fetchClassrooms();
+      const start=window.setTimeout(fetchClassrooms,0);
+      return ()=>window.clearTimeout(start);
     }
   }, [activeClassroom, fetchClassrooms]);
 
@@ -296,56 +272,12 @@ const Dashboard: React.FC = () => {
     setJoiningClassroomId(classroomId);
     try {
       globalContext?.setIsLoading(true);
-      if (!enrolledClassroomIds.has(classroomId))
-        await enrollmentService.joinClass(classroomId);
       await setNewActiveClassroom(classroom);
-      globalContext?.setIsLoading(false);
-    } catch (err) {
-      console.error("Failed to join classroom:", err);
-      const response =
-        err && typeof err === "object" && "response" in err
-          ? (err as {
-            response?: {
-              data?: { message?: string; error?: string; code?: string };
-            };
-          }).response
-          : undefined;
-      const errorCode = response?.data?.code;
-      const errorMessage =
-        response?.data?.error ||
-        response?.data?.message ||
-        "Failed to join classroom. Please try again.";
-
-      if (errorCode === "PAYMENT_REQUIRED" && classroomId) {
-        setCheckoutClassroomId(classroomId);
-        setClassroomsError(errorMessage);
-      } else {
-        setClassroomsError(errorMessage);
-      }
+    } catch {
+      setClassroomsError("Unable to enter this class. Refresh to check your enrollment.");
+    } finally {
       globalContext?.setIsLoading(false);
       setJoiningClassroomId(null);
-    }
-  };
-
-  const startCheckout = async () => {
-    if (!checkoutClassroomId || isStartingCheckout) return;
-    setIsStartingCheckout(true);
-    try {
-      const checkout = await licensingService.createStudentCheckout(
-        checkoutClassroomId
-      );
-      window.location.href = checkout.checkoutUrl;
-    } catch (checkoutErr) {
-      console.error("Unable to start checkout:", checkoutErr);
-      const message =
-        checkoutErr &&
-          typeof checkoutErr === "object" &&
-          "response" in checkoutErr
-          ? (checkoutErr as { response?: { data?: { error?: string } } })
-            .response?.data?.error
-          : undefined;
-      setClassroomsError(message || "Checkout is not available yet.");
-      setIsStartingCheckout(false);
     }
   };
 
@@ -368,9 +300,9 @@ const Dashboard: React.FC = () => {
       const action = response?.data?.seatRelease?.action;
       const message =
         action === "released_to_org"
-          ? "You've left this class. Your organization seat is available for another student."
+          ? "You've left this class. Your prepaid seat is available for another student."
           : action === "held"
-            ? "You've left this class. Your paid seat can be used for another class in this organization."
+            ? "You've left this class. Your pass stays with this classroom if you rejoin."
             : "You've left this class.";
       globalContext?.showToast?.(message, "success");
       await fetchClassrooms();
@@ -389,15 +321,6 @@ const Dashboard: React.FC = () => {
       setLeavingClassroomId(null);
     }
   };
-
-  const otherClassrooms = useMemo(() => {
-    return orgClassrooms.filter((classroom) => {
-      const classroomId =
-        classroom._id ||
-        (classroom as ClassroomWithVirtuals & { id?: string }).id;
-      return !classroomId || !enrolledClassroomIds.has(classroomId);
-    });
-  }, [orgClassrooms, enrolledClassroomIds]);
 
   // If no active classroom, show the classroom selection list on the dashboard
   if (!activeClassroom) {
@@ -419,22 +342,6 @@ const Dashboard: React.FC = () => {
             {classroomsError && (
               <div className="card mb-6 border border-red-500/30 bg-red-500/5">
                 <p className="text-red-400 text-sm">{classroomsError}</p>
-                {checkoutClassroomId && (
-                  <>
-                    <button
-                      className="btn-teal mt-4"
-                      disabled={isStartingCheckout}
-                      onClick={() => void startCheckout()}
-                    >
-                      {isStartingCheckout
-                        ? "Starting checkout..."
-                        : "Buy Class Access"}
-                    </button>
-                    <p className="text-text-muted text-xs mt-3">
-                      For refund requests, please contact support.
-                    </p>
-                  </>
-                )}
               </div>
             )}
 
@@ -527,72 +434,9 @@ const Dashboard: React.FC = () => {
                 </div>
               )}
 
-              {/* Organization Classrooms Section */}
-              {otherClassrooms.length > 0 && (
-                <div className="card">
-                  <div className="flex items-center justify-between border-b border-ui-border pb-4 mb-4">
-                    <h2 className="heading-lg font-bold">
-                      Other Classes in {organization?.name || "Organization"}
-                    </h2>
-                    <span className="text-xs text-text-muted font-mono">{otherClassrooms.length} Available</span>
-                  </div>
-                  <div className="space-y-3">
-                    {otherClassrooms.map((classroom) => {
-                      const classroomId =
-                        classroom._id ||
-                        (classroom as ClassroomWithVirtuals & { id?: string }).id;
-                      if (!classroomId) return null;
-                      const showJoinButton = canSelfJoinFromClassList(classroom);
-                      const joinHint = getClassListJoinHint(classroom, false);
-
-                      return (
-                        <div
-                          key={classroomId}
-                          className="border border-ui-border/60 rounded-xl p-4 bg-ui-surface/50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 hover:border-brand-teal/30 hover:bg-ui-surface transition-all duration-200"
-                        >
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <h3 className="font-semibold text-text-primary">
-                                {classroom.name}
-                              </h3>
-                              <ClassroomStatus room={classroom} />
-                            </div>
-                            {classroom.description && (
-                              <p className="text-xs text-text-muted line-clamp-2">
-                                {classroom.description}
-                              </p>
-                            )}
-                            {joinHint && (
-                              <p className="text-xs text-brand-blue font-medium mt-1">
-                                <i className="pi pi-info-circle mr-1" />
-                                {joinHint}
-                              </p>
-                            )}
-                          </div>
-
-                          {showJoinButton && (
-                            <div className="self-end sm:self-center">
-                              <button
-                                onClick={() => void handleJoinClassroom(classroom)}
-                                disabled={joiningClassroomId === classroomId}
-                                className="btn-outline py-1.5 px-4 text-xs font-medium whitespace-nowrap"
-                              >
-                                {joiningClassroomId === classroomId
-                                  ? "Joining..."
-                                  : "Join Class"}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {classrooms.length === 0 && otherClassrooms.length === 0 && (
+              {classrooms.length === 0 && (
                 <div className="card text-center py-12">
-                  <p className="text-text-muted mb-4">No classrooms found</p>
+                  <p className="text-text-muted mb-4">Open your professor’s classroom link to enroll.</p>
                 </div>
               )}
 

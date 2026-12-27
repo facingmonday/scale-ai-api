@@ -95,6 +95,7 @@ enrollmentSchema.statics.countByClass = async function (classroomId) {
 
   // Filter to only include members with org:member role in this organization
   const filteredEnrollments = enrollments.filter((enrollment) => {
+    if (enrollment.role !== "member") return false;
     const member = enrollment.userId;
     if (!member || !member.organizationMemberships) {
       return false;
@@ -130,7 +131,8 @@ enrollmentSchema.statics.enrollUser = async function (
   clerkUserId,
 ) {
   // Check if already enrolled
-  const existing = await this.findByClassAndUser(classroomId, userId);
+  const existing = await this.findOne({ classroomId, userId, organization: organizationId })
+    .sort({ isRemoved: 1, removedAt: -1 });
   if (existing) {
     if (existing.isRemoved) {
       // Restore enrollment
@@ -219,6 +221,7 @@ enrollmentSchema.statics.getClassRoster = async function (classroomId) {
 
   // Filter to only include members with org:member role in this organization
   const filteredEnrollments = enrollments.filter((enrollment) => {
+    if (enrollment.role !== "member") return false;
     const member = enrollment.userId;
     if (!member || !member.organizationMemberships) {
       return false;
@@ -447,17 +450,6 @@ enrollmentSchema.methods.restore = function () {
   return this;
 };
 
-enrollmentSchema.statics.getActiveEnrollmentCountForUser = async function (
-  userId,
-  organizationId,
-) {
-  return this.countDocuments({
-    userId,
-    organization: organizationId,
-    isRemoved: false,
-  });
-};
-
 /**
  * Release all seat claims and remove enrollments when a user leaves an organization.
  */
@@ -537,116 +529,28 @@ enrollmentSchema.statics.releaseSeatsOnOrgRemoval = async function ({
   };
 };
 
-/**
- * Enroll a student through unlimited link access or an organization seat.
- */
+// Manual enrollment can assign a prepaid seat or restore a pass for this class.
+// Only the student can initiate an individual purchase.
 enrollmentSchema.statics.grantOrgSeatAndEnroll = async function ({
-  classroom,
-  organization,
-  member,
-  source = "manual_comp",
-  reason = "",
-  grantedBy,
+  classroom, organization, member, studentEmail, reason, grantedBy,
 }) {
   const SeatClaim = require("../licensing/seatClaim.model");
-  const SeatPool = require("../licensing/seatPool.model");
   const { makeLicensingError } = require("../licensing/licensing.errors");
-  const {
-    allowsComplimentaryManualEnrollment,
-  } = require("../licensing/joinPolicy");
+  const policy = require("../licensing/enrollmentWindow");
+  await policy.check(classroom, member, { email: studentEmail });
+  if (classroom.joinPolicy === "closed")
+    throw makeLicensingError("Enrollment is closed.", 403, "CLASSROOM_CLOSED");
+  if (await this.findByClassAndUser(classroom._id, member._id))
+    throw makeLicensingError("Student is already enrolled in this classroom.", 409, "ALREADY_ENROLLED");
 
-  await require("../licensing/enrollmentWindow").check(classroom, member);
-  const GRANT_SOURCES = ["manual_comp", "teacher_assigned"];
-  const grantSource = GRANT_SOURCES.includes(source) ? source : "manual_comp";
-
-  const existingEnrollment = await this.findByClassAndUser(
-    classroom._id,
-    member._id,
-  );
-  if (existingEnrollment) {
-    throw makeLicensingError(
-      "Student is already enrolled in this classroom.",
-      409,
-      "ALREADY_ENROLLED",
-    );
-  }
-
-  const existingClaim = await SeatClaim.findActiveClaim(
-    classroom._id,
-    member._id,
-  );
-  if (existingClaim) {
-    const enrollment = await this.enrollUser(
-      classroom._id,
-      member._id,
-      "member",
-      organization._id,
-      grantedBy,
-    );
-    return { claim: existingClaim, enrollment, decision: "already_claimed" };
-  }
-
-  if (allowsComplimentaryManualEnrollment(classroom)) {
-    const { claim } = await SeatClaim.createClaim({
-      classroom,
-      member,
-      source: "teacher_open",
-      createdBy: grantedBy,
-      metadata: {
-        enrollmentPolicy: "anyone_with_link",
-        reason: reason || undefined,
-        grantedBy,
-        grantedAt: new Date().toISOString(),
-      },
-    });
-
-    const enrollment = await this.enrollUser(
-      classroom._id,
-      member._id,
-      "member",
-      organization._id,
-      grantedBy,
-    );
-
-    return { claim, enrollment, decision: "teacher_open" };
-  }
-
-  const prepaidPool = await SeatPool.claimFloatingPrepaidSeatAtomically({
-    organizationId: organization._id,
-    createdBy: grantedBy,
+  const rosterSeat = await policy.reservation(classroom, studentEmail || member.email);
+  const funding = await SeatClaim.applyFunding({
+    classroom, member, studentEmail, rosterSeat, clerkUserId: grantedBy, manual: true, reason,
   });
-
-  if (!prepaidPool) {
-    throw makeLicensingError(
-      "No organization seats available to grant.",
-      409,
-      "NO_SEATS_AVAILABLE",
-      { organizationId: organization._id },
-    );
-  }
-
-  const { claim } = await SeatClaim.createClaim({
-    classroom,
-    member,
-    source: grantSource,
-    seatPool: prepaidPool,
-    createdBy: grantedBy,
-    metadata: {
-      reason: reason || undefined,
-      grantedBy,
-      grantedAt: new Date().toISOString(),
-    },
-  });
-
   const enrollment = await this.enrollUser(
-    classroom._id,
-    member._id,
-    "member",
-    organization._id,
-    grantedBy,
+    classroom._id, member._id, "member", organization._id, grantedBy,
   );
-
-  return { claim, enrollment, pool: prepaidPool, decision: grantSource };
+  return { ...funding, enrollment };
 };
 
 /**
@@ -668,11 +572,11 @@ enrollmentSchema.statics.ensureJoin = async function ({
   const RosterSeat = require("../licensing/rosterSeat.model");
 
   const [organization, classroom] = await Promise.all([
-    Organization.ensureByClerkId(orgId),
+    Organization.findOne({clerkOrganizationId:orgId,...Organization.workspaceFilter()}),
     Classroom.findById(classroomId),
   ]);
 
-  if (!classroom) {
+  if (!organization || !classroom) {
     const err = new Error("Classroom not found");
     err.statusCode = 404;
     throw err;
@@ -697,12 +601,20 @@ enrollmentSchema.statics.ensureJoin = async function ({
     clerkUserId,
   );
 
-  const isOrgAdmin = existingClerkMembership?.role === "org:admin";
-  const isOwner =
-    classroom.ownership?.toString?.() &&
-    member?._id?.toString?.() &&
-    classroom.ownership.toString() === member._id.toString();
-  const role = isOrgAdmin || isOwner ? "admin" : "member";
+  const { hasTeacherAccess, isSuspendedTeacher, teacherInviteRequired } = require("../organizations/teacherAccess");
+  if (isSuspendedTeacher(existingClerkMembership, orgId))
+    throw Object.assign(new Error("Access to this school is suspended."), { statusCode: 403 });
+  const approvedTeacher = hasTeacherAccess(existingClerkMembership, orgId);
+  if (existingClerkMembership?.role === "org:admin" && !approvedTeacher)
+    throw teacherInviteRequired();
+  // Neither a classroom link nor the old class list can create a teaching assignment.
+  if (approvedTeacher) {
+    const assigned = await this.findOne({organization:organization._id, classroomId, userId:member._id, role:"admin", isRemoved:false});
+    if (!assigned) throw Object.assign(new Error("Ask the owner to assign you as a co-teacher."),{statusCode:403});
+    return {organization,classroom,enrollment:assigned};
+  }
+  if (joinSource === "classroom_list") throw Object.assign(new Error("Use your classroom invitation link."),{statusCode:403,code:"INVITE_REQUIRED"});
+  const role = "member";
 
   if (role === "member")
     await require("../licensing/enrollmentWindow").check(classroom, member, {
@@ -771,7 +683,8 @@ enrollmentSchema.statics.ensureJoin = async function ({
   });
 
   if (enrollment && !enrollment.isRemoved) {
-    if ((!enrollment.studentId && rosterStudentId) || (!enrollment.lmsUsername && lmsUsername)) {
+    if (enrollment.role !== role || (!enrollment.studentId && rosterStudentId) || (!enrollment.lmsUsername && lmsUsername)) {
+      enrollment.role = role;
       enrollment.studentId ||= rosterStudentId;
       enrollment.lmsUsername ||= lmsUsername;
       enrollment.updatedBy = clerkUserId;
@@ -960,6 +873,24 @@ enrollmentSchema.statics.transferStudentBetweenClassrooms = async function ({
     fromClassroomId,
     member._id,
   );
+
+  if (!seatClaim?.seatPoolId || !SeatClaim.isOrgPaidSource(seatClaim.source) ||
+      sourceEnrollment.role !== "member") {
+    throw makeTransferError(
+      "Only prepaid organization seats can transfer. Invite the student to join the new classroom separately.",
+      409, "SEAT_NOT_TRANSFERABLE",
+    );
+  }
+  const pool = await require("../licensing/seatPool.model").findOne({_id:seatClaim.seatPoolId,organization:organizationId});
+  if (!pool || toClassroom.fundingMode==="student" ||
+    String(pool.teacherId || "") !== String(toClassroom.fundingMode==="professor"?toClassroom.ownership:"")) {
+    throw makeTransferError("A transfer must use the same prepaid seat pool.",409,"SEAT_NOT_TRANSFERABLE");
+  }
+  if (await SeatClaim.findActiveClaim(toClassroomId, member._id)) {
+    throw makeTransferError(
+      "The student already has a seat in the target classroom.", 409, "TARGET_SEAT_EXISTS",
+    );
+  }
 
   sourceEnrollment.softRemove();
   sourceEnrollment.updatedBy = performedByClerkUserId;

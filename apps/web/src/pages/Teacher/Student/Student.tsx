@@ -23,7 +23,7 @@ const Student: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [showRemoveDialog, setShowRemoveDialog] = useState(false);
   const [showResetDialog, setShowResetDialog] = useState(false);
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+
   const [isProcessing, setIsProcessing] = useState(false);
   const [isEditingEnrollment, setIsEditingEnrollment] = useState(false);
   const [isSavingEnrollment, setIsSavingEnrollment] = useState(false);
@@ -139,22 +139,6 @@ const Student: React.FC = () => {
     } catch (err) {
       console.error("Failed to reset decisions:", err);
       setError("Failed to reset decisions");
-    } finally {
-      setIsProcessing(false);
-    }
-  };
-
-  const handleDeleteStudent = async () => {
-    if (!id) return;
-
-    setIsProcessing(true);
-    try {
-      await membersService.remove(id);
-      setShowDeleteDialog(false);
-      navigate("/students");
-    } catch (err) {
-      console.error("Failed to delete student:", err);
-      setError("Failed to delete student");
     } finally {
       setIsProcessing(false);
     }
@@ -456,23 +440,7 @@ const Student: React.FC = () => {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between p-4 border border-red-500/20 rounded-lg">
-                  <div>
-                    <h3 className="font-semibold mb-1">Delete Student</h3>
-                    <p className="text-text-muted text-sm">
-                      Permanently delete this student account. This will remove
-                      them from all classrooms and delete all associated data.
-                    </p>
-                  </div>
-                  <Button
-                    label="Delete Student"
-                    icon="pi pi-trash"
-                    onClick={() => setShowDeleteDialog(true)}
-                    severity="danger"
-                    outlined
-                    className="[&_.p-button-icon]:mr-3"
-                  />
-                </div>
+
               </div>
             </div>
           </div>
@@ -574,60 +542,6 @@ const Student: React.FC = () => {
         </div>
       </Dialog>
 
-      {/* Delete Student Dialog */}
-      <Dialog
-        header="Delete Student"
-        visible={showDeleteDialog}
-        onHide={() => !isProcessing && setShowDeleteDialog(false)}
-        style={{ width: "50vw" }}
-        headerClassName="modal-header"
-        className="modal"
-        pt={{
-          headerTitle: { className: "modal-title" },
-          content: { className: "modal-content" },
-          footer: { className: "modal-footer" },
-        }}
-        footer={
-          <div className="flex gap-2 justify-end">
-            <Button
-              label="Cancel"
-              icon="pi pi-times"
-              onClick={() => setShowDeleteDialog(false)}
-              text
-              disabled={isProcessing}
-            />
-            <Button
-              label="Delete Student"
-              icon="pi pi-check"
-              onClick={handleDeleteStudent}
-              severity="danger"
-              loading={isProcessing}
-            />
-          </div>
-        }
-      >
-        <div className="flex flex-col gap-4">
-          <p className="text-text-muted">
-            Are you sure you want to permanently delete{" "}
-            <strong>
-              {student?.name ||
-                `${student?.firstName || ""} ${
-                  student?.lastName || ""
-                }`.trim() ||
-                "this student"}
-            </strong>
-            ? This will:
-          </p>
-          <ul className="list-disc list-inside text-text-muted ml-4">
-            <li>Remove them from all classrooms</li>
-            <li>Delete all their decisions</li>
-            <li>Permanently delete their account</li>
-          </ul>
-          <p className="text-red-400 font-semibold">
-            This action cannot be undone.
-          </p>
-        </div>
-      </Dialog>
     </BasicLayout>
   );
 };

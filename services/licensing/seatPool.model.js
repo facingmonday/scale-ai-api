@@ -11,6 +11,7 @@ const seatPoolSchema = new mongoose.Schema({
     required: true,
     index: true,
   },
+  teacherId: {type:mongoose.Schema.Types.ObjectId,ref:"Member",default:null},
   scope: {
     type: String,
     enum: ["user", "teacher", "organization"],
@@ -48,7 +49,7 @@ const seatPoolSchema = new mongoose.Schema({
 }).add(baseSchema);
 
 seatPoolSchema.index(
-  { organization: 1, planKey: 1 },
+  { organization: 1, planKey: 1, teacherId:1 },
   {
     unique: true,
     name: "unique_active_org_seat_pool",
@@ -99,17 +100,17 @@ seatPoolSchema.statics.computeOrgSeatAvailability = function ({
 };
 
 seatPoolSchema.statics.getOrgSeatAvailability = async function (
-  organizationId,
+  organizationId, teacherId=null,
 ) {
   const OrgSeatReservation = require("./orgSeatReservation.model");
   const [pool, reservedUnclaimed] = await Promise.all([
     this.findOne({
-      organization: organizationId,
+      organization: organizationId, teacherId,
       planKey: PLAN_KEYS.ORG_SEATS,
       status: { $in: ACTIVE_POOL_STATUSES },
     }).lean(),
     OrgSeatReservation.countDocuments({
-      organization: organizationId,
+      organization: organizationId, teacherId,
       status: "reserved",
     }),
   ]);
@@ -132,11 +133,11 @@ seatPoolSchema.statics.getOrgSeatAvailability = async function (
 seatPoolSchema.statics.findOrCreateOrgSeatPool = async function (
   organization,
   createdBy = "system",
-  { session } = {},
+  { session,teacherId=null } = {},
 ) {
   const orgId = organization._id || organization;
   const filter = {
-    organization: orgId,
+    organization: orgId, teacherId,
     planKey: PLAN_KEYS.ORG_SEATS,
     status: { $in: ACTIVE_POOL_STATUSES },
   };
@@ -147,7 +148,7 @@ seatPoolSchema.statics.findOrCreateOrgSeatPool = async function (
       {
         $setOnInsert: {
           planKey: PLAN_KEYS.ORG_SEATS,
-          scope: "organization",
+          scope: teacherId ? "teacher" : "organization", teacherId,
           purchaserOrganizationId: orgId,
           totalSeats: 0,
           usedSeats: 0,
@@ -169,10 +170,10 @@ seatPoolSchema.statics.findOrCreateOrgSeatPool = async function (
   }
 };
 
-seatPoolSchema.statics.getOrgSeatPoolSummary = async function (organizationId) {
-  const availability = await this.getOrgSeatAvailability(organizationId);
+seatPoolSchema.statics.getOrgSeatPoolSummary = async function (organizationId,teacherId=null) {
+  const availability = await this.getOrgSeatAvailability(organizationId,teacherId);
   const pool = await this.findOne({
-    organization: organizationId,
+    organization: organizationId, teacherId,
     planKey: PLAN_KEYS.ORG_SEATS,
     status: { $in: ACTIVE_POOL_STATUSES },
   }).lean({ virtuals: true });
@@ -191,7 +192,7 @@ seatPoolSchema.statics.claimPrepaidSeatAtomically = async function ({
 };
 
 seatPoolSchema.statics.releaseUsedSeatAtomically = async function ({
-  organizationId,
+  organizationId,seatPoolId,
   updatedBy,
 }) {
   const pool = await this.findOneAndUpdate(
@@ -199,6 +200,7 @@ seatPoolSchema.statics.releaseUsedSeatAtomically = async function ({
       organization: organizationId,
       planKey: PLAN_KEYS.ORG_SEATS,
       status: { $in: ACTIVE_POOL_STATUSES },
+      ...(seatPoolId?{_id:seatPoolId}:{teacherId:null}),
       usedSeats: { $gt: 0 },
     },
     {
@@ -225,6 +227,7 @@ seatPoolSchema.statics.claimFloatingPrepaidSeatAtomically = async function ({
       organization: organizationId,
       planKey: PLAN_KEYS.ORG_SEATS,
       status: { $in: ACTIVE_POOL_STATUSES },
+      teacherId:null,
       $expr: {
         $lt: [
           "$usedSeats",
@@ -242,9 +245,14 @@ seatPoolSchema.statics.claimFloatingPrepaidSeatAtomically = async function ({
   return pool;
 };
 
+seatPoolSchema.statics.forClassroom = function(room) {
+  if (room.fundingMode === "student") return this.computeOrgSeatAvailability({});
+  return this.getOrgSeatAvailability(room.organization, room.fundingMode === "professor" ? room.ownership : null);
+};
+
 seatPoolSchema.statics.getBillingSummary = async function ({
   user,
-  organization,
+  organization, teacher, platform=false, teacherId, mode=organization?.fundingMode || "shared",
 }) {
   const SeatClaim = require("./seatClaim.model");
   const Classroom = require("../classroom/classroom.model");
@@ -267,8 +275,7 @@ seatPoolSchema.statics.getBillingSummary = async function ({
   }
 
   if (
-    user?.getOrganizationMembership &&
-    user.getOrganizationMembership(organization)?.role !== "org:admin"
+    teacher === false || (teacher === undefined && user?.getOrganizationMembership && !user.getOrganizationMembership(organization)?.teacher)
   ) {
     const userClaims = await SeatClaim.find({
       organization: organization._id,
@@ -277,31 +284,36 @@ seatPoolSchema.statics.getBillingSummary = async function ({
     })
       .select("classroomId userId seatPoolId source status")
       .lean();
-    const orgSeatSummary = await this.getOrgSeatPoolSummary(organization._id);
+    const orgSeatSummary = this.computeOrgSeatAvailability({});
     return { seatPools: [], classroomUsage: [], userClaims, orgSeatSummary };
   }
 
-  const [seatPools, claims, classrooms, orgSeatSummary, classroomCapacity] = await Promise.all([
-    this.find({
-      organization: organization._id,
+  const owner=mode==="professor" ? (teacherId || user?._id) : null;
+  const assigned = platform || !user ? null : await Enrollment.distinct("classroomId",{
+    organization:organization._id,userId:user._id,role:"admin",isRemoved:false
+  });
+  const assignedFilter = assigned ? {classroomId:{$in:assigned}} : {};
+  const [seatPools, claims, classrooms, orgSeatSummary] = await Promise.all([
+    mode==="student" ? [] : this.find({
+      organization: organization._id,teacherId:owner,
       planKey: PLAN_KEYS.ORG_SEATS,
     })
       .select("-__v")
       .lean({ virtuals: true }),
     SeatClaim.find({
-      organization: organization._id,
+      organization: organization._id,...assignedFilter,
       status: { $in: ["active", "held"] },
     })
       .select("classroomId userId seatPoolId source status")
       .lean(),
-    Classroom.find({ organization: organization._id })
+    Classroom.find({ organization: organization._id,...(assigned && {_id:{$in:assigned}}) })
       .select("_id name joinPolicy")
       .lean(),
-    this.getOrgSeatPoolSummary(organization._id),
-    Classroom.canCreateClassroom({ organization }),
+    mode==="student"?this.computeOrgSeatAvailability({}):this.getOrgSeatPoolSummary(organization._id,owner),
   ]);
 
   const activeEnrollments = await Enrollment.find({
+    ...assignedFilter,role:"member",
     organization: organization._id,
     isRemoved: false,
   })
@@ -345,6 +357,7 @@ seatPoolSchema.statics.getBillingSummary = async function ({
   ).length;
 
   return {
+    fundingMode:mode,
     seatPools: seatPools.map((pool) => ({
       ...pool,
       remainingSeats:
@@ -353,7 +366,6 @@ seatPoolSchema.statics.getBillingSummary = async function ({
           : Math.max((pool.totalSeats || 0) - (pool.usedSeats || 0), 0),
     })),
     classroomUsage,
-    classroomCapacity,
     userClaims,
     orgSeatSummary,
     stripePaidSeats,

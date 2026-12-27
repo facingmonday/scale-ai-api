@@ -5,7 +5,7 @@ function visible(req) {
   const organization = req.organization._id;
   const query = {
     organization,
-    $or: [{ classroomId: req.activeClassroom._id }, { classroomId: null }],
+    classroomId:req.activeClassroom._id,
   };
   if (req.classroomRole !== "admin")
     query.$and = [

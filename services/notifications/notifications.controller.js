@@ -6,7 +6,7 @@ exports.get = async function (req, res, next) {
     const { limit = 10, offset = 0, status, sort, type } = req.query;
     let { query } = req.query;
 
-    const mongooseQuery = { recipient: req.user.id };
+    const mongooseQuery = { "recipient.id": req.user.id, organization:req.organization._id };
 
     // Handle status filter if provided
     if (status) {
@@ -28,7 +28,7 @@ exports.get = async function (req, res, next) {
       query.forEach((q) => {
         const { field, value, operator } = q;
 
-        if (field && value && operator) {
+        if (["status","type","createdAt"].includes(field) && value && operator) {
           switch (operator.toLowerCase()) {
             case "eq":
               mongooseQuery[field] = value;

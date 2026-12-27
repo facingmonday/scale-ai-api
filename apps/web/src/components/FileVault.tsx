@@ -703,7 +703,6 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
 
   const scopeOptions = [
     { label: "Classroom specific (Current Class)", value: "classroom" },
-    { label: "Organization-wide (Shared across all classes)", value: "organization" },
   ];
 
   const studentOptions = [
@@ -716,7 +715,6 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
 
   const bulkScopeOptions = [
     { label: "Classroom specific", value: "classroom" },
-    { label: "Organization-wide", value: "organization" },
   ];
 
   const bulkTagOptions = bulkTargetLevel === "organization"
@@ -758,7 +756,6 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
 
   const scopeItemOptions = [
     { label: "Classroom", value: "classroom" },
-    { label: "Org-Wide", value: "organization" },
   ];
 
   const itemStudentOptions = [

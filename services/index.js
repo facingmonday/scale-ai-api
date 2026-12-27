@@ -10,6 +10,7 @@ const router = express.Router();
 const { requireAuth, checkRole } = require("../middleware/auth");
 const classroomController = require("./classroom/classroom.controller");
 
+router.use("/platform", require("./platform"));
 router.use("/auth", require("./auth"));
 router.use("/members", require("./members"));
 router.use("/organizations", require("./organizations"));

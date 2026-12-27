@@ -7,7 +7,7 @@ function validateCredit({ quantity, source, referenceId }) {
   if (
     !Number.isSafeInteger(quantity) ||
     quantity <= 0 ||
-    !["clerk", "stripe"].includes(source) ||
+    !["clerk", "stripe","platform"].includes(source) ||
     typeof referenceId !== "string" ||
     !referenceId.trim()
   ) {
@@ -20,7 +20,7 @@ function validateCredit({ quantity, source, referenceId }) {
 }
 
 async function addSeats({
-  organizationId,
+  organizationId,teacherId=null,
   quantity,
   source,
   referenceId,
@@ -47,6 +47,13 @@ async function addSeats({
         async (session) => {
           const existing = await SeatCredit.findOne(key).session(session);
           if (existing) {
+            if (existing.reversedAt) {
+              throw makeLicensingError(
+                "This grant was reversed. Use a new reference for another grant.",
+                409,
+                "SEAT_CREDIT_CONFLICT",
+              );
+            }
             if (existing.quantity !== quantity) {
               throw makeLicensingError(
                 "This seat credit reference was already used with a different quantity. Use a new reference for an additional credit.",
@@ -58,6 +65,8 @@ async function addSeats({
               _id: existing.seatPoolId,
               organization: organizationId,
             }).session(session);
+            if (String(pool?.teacherId || "")!==String(teacherId || ""))
+              throw makeLicensingError("Credit was issued to a different pool.",409,"SEAT_CREDIT_CONFLICT");
             return { duplicate: true, credit: existing, pool, quantity };
           }
 
@@ -76,7 +85,7 @@ async function addSeats({
           const pool = await SeatPool.findOrCreateOrgSeatPool(
             organizationId,
             actor,
-            { session },
+            { session,teacherId },
           );
           const [credit] = await SeatCredit.create(
             [
@@ -124,13 +133,8 @@ async function applyClerkSeatGrant({
   actor = "clerk_webhook",
   dryRun = false,
 }) {
-  if (privateMetadata?.classroomGrant && !dryRun) {
-    await require("./classroomAllowance.model").applyGrant(
-      organizationId,
-      privateMetadata.classroomGrant,
-      actor,
-    );
-  }
+  if (process.env.SCALE_WORKSPACE_ID && privateMetadata?.scaleWorkspace !== process.env.SCALE_WORKSPACE_ID)
+    return {ignored:true};
   const grant = privateMetadata?.seatGrant;
   if (grant === undefined || grant === null) return { ignored: true };
   try {

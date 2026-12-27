@@ -16,7 +16,7 @@ const { requireAuth, checkRole } = require("../../middleware/auth");
  * /v1/admin/classroom-templates:
  *   get:
  *     summary: List classroom templates
- *     description: Fetch all templates configured in the organization. Requires org:admin role.
+ *     description: List SCALE starter templates and the authenticated teacher’s own custom templates.
  *     tags:
  *       - Classroom Templates
  *     security:

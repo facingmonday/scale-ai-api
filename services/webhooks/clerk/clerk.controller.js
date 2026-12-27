@@ -214,41 +214,6 @@ const organizationCreated = async (orgData) => {
         );
       }
 
-      // Seed default organization-level tags
-      try {
-        const Tag = require("../../tags/tags.model");
-        const slugify = require("slugify");
-        const DEFAULT_ORG_TAGS = [
-          { title: "Lecture Slides", color: "#4f46e5", description: "Standard lecture slide decks" },
-          { title: "Case Studies", color: "#0891b2", description: "Pizza shop scenario case studies" },
-          { title: "Homework Handouts", color: "#16a34a", description: "Homework assignments and handouts" },
-          { title: "Class Templates", color: "#ea580c", description: "Operational templates and guidelines" }
-        ];
-
-        const createdBy = orgData.created_by || "system_webhook";
-
-        for (const defaultTag of DEFAULT_ORG_TAGS) {
-          const slug = slugify(defaultTag.title, { lower: true, strict: true });
-          await Tag.findOneAndUpdate(
-            { organization: organization._id, slug, classroomId: null },
-            {
-              $set: {
-                title: defaultTag.title,
-                slug,
-                description: defaultTag.description,
-                color: defaultTag.color,
-                type: "tag",
-                createdBy,
-                updatedBy: createdBy,
-              }
-            },
-            { upsert: true }
-          );
-        }
-        console.log(`Seeded default organization-level tags for org: ${organization.clerkOrganizationId}`);
-      } catch (tagError) {
-        console.error("⚠️ Failed to seed default organization-level tags:", tagError.message);
-      }
     } else {
       console.log(
         "Organization already exists:",
@@ -425,6 +390,7 @@ const organizationMembershipCreated = async (membershipData) => {
     const clerkMembership = {
       id: membershipData.id,
       role: membershipData.role,
+      teacher: membershipData.role === "org:member" && membershipData.private_metadata?.scaleTeacherOrganization === clerkOrganizationId,
       publicMetadata: membershipData.public_metadata || {},
       createdAt: new Date(membershipData.created_at),
     };
@@ -465,6 +431,7 @@ const organizationMembershipUpdated = async (membershipData) => {
       const clerkMembership = {
         id: membershipData.id,
         role: membershipData.role,
+      teacher: membershipData.role === "org:member" && membershipData.private_metadata?.scaleTeacherOrganization === clerkOrganizationId,
         publicMetadata: membershipData.public_metadata || {},
         createdAt: new Date(membershipData.created_at),
       };
@@ -544,6 +511,14 @@ const handleClerkWebhook = async (req, res) => {
 
     console.log("Received Clerk webhook:", type);
 
+    if (process.env.SCALE_WORKSPACE_ID) {
+      if (["organization.created","organization.updated"].includes(type) &&
+          data.private_metadata?.scaleWorkspace !== process.env.SCALE_WORKSPACE_ID)
+        return res.status(200).json({ignored:true});
+      if (type.startsWith("organizationMembership.") &&
+          !await Organization.exists({clerkOrganizationId:data.organization?.id, ...Organization.workspaceFilter()}))
+        return res.status(200).json({ignored:true});
+    }
     switch (type) {
       // User events
       case "user.created":

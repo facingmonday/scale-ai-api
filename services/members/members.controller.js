@@ -73,18 +73,18 @@ exports.getMemberById = async (req, res) => {
         .json({ message: "Member not found in this organization" });
     }
 
-    // Format response with organization-specific data
-    const formattedMember = await Member.formatMemberResponse(
-      member,
-      orgMembership,
-      true,
+    const classroomId=req.query?.classroomId || req.activeClassroom?._id;
+    if (!classroomId) return res.status(400).json({error:"Choose a classroom."});
+    await require("../classroom/classroom.model").validateAdminAccess(classroomId,req.clerkUser.id,organization._id);
+    const details=await Member.formatMemberResponse(member,orgMembership,true);
+    const formattedMember=Object.fromEntries(
+      ["_id","id","clerkUserId","firstName","lastName","fullName","name","username","imageUrl","email"].map(key=>[key,details[key]])
     );
-
-    const classroomId =
-      req.query?.classroomId ||
-      req.activeClassroom?._id ||
-      member.activeClassroom?.classroomId;
-    if (classroomId) {
+    if(details.clerkProfile) formattedMember.clerkProfile={
+      createdAt:details.clerkProfile.createdAt,lastSignInAt:details.clerkProfile.lastSignInAt,
+      emailAddresses:(details.clerkProfile.emailAddresses||[]).filter(item=>item.emailAddress===details.email)
+    };
+    {
       const Enrollment = require("../enrollment/enrollment.model");
       const [enrollment, profile] = await Promise.all([
         Enrollment.findOne({
@@ -115,14 +115,11 @@ exports.getMemberById = async (req, res) => {
             joinedAt: enrollment.joinedAt,
           }
         : null;
-    } else {
-      formattedMember.studentId = "";
-      formattedMember.profileStudentId = "";
-      formattedMember.enrollment = null;
+      if (enrollment?.role !== "member") return res.status(404).json({error:"Student not found."});
     }
-
     res.status(200).json(formattedMember);
   } catch (error) {
+    if(error.statusCode) return res.status(error.statusCode).json({error:error.message});
     console.error("Error getting member:", error);
     res.status(500).json({ message: error.message });
   }

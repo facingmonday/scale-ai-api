@@ -151,6 +151,7 @@ exports.submit = handle(async (req, res) => {
     try {
       run = (
         await Run.create({
+          ...(req.platform && {platformActor:req.clerkUser.id}),
           ...key,
           ...audit(req),
           prompt: data.prompt,

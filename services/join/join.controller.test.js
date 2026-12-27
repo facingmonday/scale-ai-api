@@ -33,7 +33,7 @@ function mockRes() {
 }
 
 test("join controller", async (t) => {
-  await setupTestDb();
+  await setupTestDb({ replicaSet: true });
   t.after(async () => {
     await teardownTestDb();
   });

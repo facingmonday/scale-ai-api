@@ -1,87 +1,16 @@
-# Organization seat credits
+# School and professor seat credits
 
-Purchased and promotional seats share the existing organization seat pool.
-`addSeats({ organizationId, quantity, source, referenceId, actor })` records a
-`SeatCredit` and increments the pool in one MongoDB transaction. The unique
-organization/source/reference index makes credits safe to retry. There is no
-separate complimentary-seat balance or public grant endpoint.
+Read the [spring deployment checklist](../platform/README.md) before starting a fresh database. New schools and invitations are managed in [Platform administration](../../apps/docs/guides/platform-administration.md). Clerk administrators receive no automatic teaching access. A live member needs the school-specific private invitation marker. The one-time migration in the spring checklist preserves existing teacher affiliations without sending invitations or copying balances.
 
-## Grant promotional seats in Clerk
+## Funding and credits
 
-In the Clerk Dashboard, select the professor's **organization**, edit its
-**private metadata**, and merge this object into any existing metadata:
+The school default is copied to the classroom on creation. Shared classrooms use the school's balance. Professor-funded classrooms use the owner's balance. Student-paid classrooms bypass prepaid seats. Existing passes take priority. In prepaid modes a matching email reservation takes precedence over a floating seat. Manual enrollment requires coverage. Release credits the original seat pool and transfer requires access to both classrooms and the same pool.
 
-```json
-{
-  "seatGrant": {
-    "id": "fall-2026-promotion",
-    "quantity": 50
-  }
-}
-```
+Approved teachers can purchase and reserve shared seats. In professor mode, the server resolves the professor from the authenticated teacher. Only an authenticated platform administrator may select a different approved teacher. Billing supports all prepaid modes still in use. Changing the default leaves existing classes unchanged.
 
-The signed `organization.created` or `organization.updated` webhook applies the
-credit. Backend organization provisioning and `npm run sync:clerk` also process
-these grants. Public metadata and user metadata cannot grant seats.
+Use the console for manual credits. A positive integer and a reference unique within the school are required. The transactional credit service records each organization, source and reference once, including Stripe checkout sessions. A retry for another quantity or balance conflicts. The legacy signed Clerk private metadata grant applies only to a shared balance. Keep old grants on archived schools.
 
-- `quantity` must be a positive integer JSON number; strings are invalid.
-- Reusing the same ID and quantity adds nothing, even on later organization edits.
-- To add **20 more** seats, replace the grant with a new ID and quantity `20`.
-  The quantity is an addition, not the desired total. Wait for the first grant to
-  be credited before replacing it; a sync only sees the currently stored grant.
-- Reusing an ID with a different quantity logs `SEAT_CREDIT_CONFLICT` and adds nothing.
-- Removing metadata does not revoke credited seats. Grants never expire.
-- The grant ID is scoped to the organization, so different professors can share
-  a campaign ID. Different IDs delivered out of order each apply once.
-- Invalid grants log `INVALID_SEAT_CREDIT`; organization sync still succeeds.
-  Database failures fail the webhook so Clerk can retry.
-
-Verify the updated total under **Settings → Billing**. Reservations, enrollment,
-and returning seats on student removal use the existing pool. Classroom
-allocations are tracked separately.
-
-Preview a sync without credits, identity writes, collection creation, or indexing:
-
-```bash
-npm run sync:clerk -- --dry-run --only-org=org_example
-```
-
-## Classroom allowances and grants
-
-The first reservation or grant initializes the organization's balance using
-`FREE_TEACHER_CLASSROOM_LIMIT` (default 3). Set the starting limit before
-launch. Editing that variable later does not change initialized balances.
-Existing classrooms without `allocationManaged` are grandfathered. They retain
-their seats and do not consume the starting allowance. Their enrollment window
-begins with the first live challenge opened after rollout. Historical challenges
-are not backdated.
-
-Creation reserves one classroom. The first live opening records the enrollment
-deadline and moves the reservation to used in the same transaction as publication.
-Only deletion before that opening releases a reservation. Preserve the
-`classroomallowances` collection across semesters and deployments. It includes
-usage for deleted classrooms. Do not rebuild totals from surviving classrooms.
-
-For an approved request, merge a separate grant into the organization's
-**private metadata** in Clerk. Give each request its own stable reference and
-a reason. Keep existing seat metadata intact.
-
-```json
-{
-  "classroomGrant": {
-    "id": "request-4421",
-    "quantity": 2,
-    "reason": "Two additional spring sections"
-  }
-}
-```
-
-The verified organization webhook or backend sync applies the positive integer
-quantity once per organization and ID. It records the reason, timestamp and
-processing identity. Verify **Available** under Classrooms before replacing the
-metadata with another request. Replays add nothing. Removing metadata does
-not reverse the grant. Reusing a reference with a different quantity logs a
-conflict. Neither operation changes student seats.
+Teacher Management shows the selected balance's platform credits. Reversing a grant deducts its full quantity only if the pool has enough unused and unreserved seats. The transaction retains the credit, reversal time and actor. A repeated reversal makes no further deduction. A reversed reference cannot be used again. Stripe and Clerk credits are ineligible.
 
 ## Classroom closure rollout
 
@@ -107,7 +36,7 @@ conflict. Neither operation changes student seats.
    authorized class are still accessible there. Repeat on the target environment.
 5. Verify one test grant, one scheduled opening and a delayed payment confirmation.
    Check signed checkout events for completed and asynchronous payments. A
-   checkout after the grace period is held as a reusable pass for the purchaser.
+   checkout after the grace period is held as a pass for the purchased classroom.
    A browser return beyond the grace period waits for the signed event timestamp.
 
 ## Rollout preflight

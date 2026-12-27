@@ -53,13 +53,25 @@ const AuthErrorScreen = ({
   </div>
 );
 
+const TeacherOnly = ({ children }: { children: React.ReactNode }) => {
+  const { isLoading, userRole, routes, authError } = useAuth();
+  if (isLoading || (userRole === "org:admin" && !routes.length && !authError)) return <LoadingScreen />;
+  if(window.sessionStorage?.getItem("scaleSchool") && window.location.pathname==="/classrooms/new")
+    return <Navigate to={"/platform?school="+sessionStorage.getItem("scaleSchool")} replace/>;
+  if (userRole !== "org:admin" || authError)
+    return <Navigate to="/" replace />;
+  return children;
+};
+
+import Platform, { SupportBanner } from "./pages/Platform";
+
 const WorkspaceGuard = () => {
   const {
     isLoading,
     routes,
     user,
     organization,
-    authError,
+    authError,platformAdmin,platformMfaRequired,
     refetchMe,
     logout,
   } = useAuth();
@@ -69,21 +81,8 @@ const WorkspaceGuard = () => {
     return <LoadingOverlay loading={isLoading} />;
   }
 
-  // 2. Wait until Clerk memberships are resolved
-  if (!Array.isArray(user.organizationMemberships)) {
-    return <LoadingOverlay loading={isLoading} />;
-  }
-
-  const hasOrganization = user.organizationMemberships.length > 0;
-
-  // 3. If user has org memberships but Clerk org context not ready yet
-  if (hasOrganization && !organization) {
-    return <LoadingOverlay loading={isLoading} />;
-  }
-
-  // 4. No organization → join flow
-  if (!hasOrganization) {
-    return <Navigate to="/join-organization" replace />;
+  if (!organization && !authError) {
+    return <Navigate to={platformAdmin || platformMfaRequired ? "/platform" : "/join-organization"} replace />;
   }
 
   // 5. Routes not ready yet
@@ -135,7 +134,7 @@ const DynamicRoutes = () => {
     );
   }
 
-  // Map Clerk roles to app roles
+  // Resolve the workspace granted by SCALE
   const appRole = userRole === "org:admin" ? "teacher" : "student";
 
   type RouteNode = {
@@ -213,15 +212,17 @@ export default function App() {
 
               <SignedIn>
                 <AuthProvider>
+                  <SupportBanner />
                   <TeacherChat />
                   <StudentChat />
                   <Routes>
+                    <Route path="/platform" element={<Platform />} />
                     <Route path="/join" element={<JoinPathRedirect />} />
                     <Route
                       path="/classrooms/new"
                       element={
                         <Suspense fallback={<LoadingScreen />}>
-                          <ClassroomCreate />
+                          <TeacherOnly><ClassroomCreate /></TeacherOnly>
                         </Suspense>
                       }
                     />
@@ -245,7 +246,7 @@ export default function App() {
                       path="/classroom/:id"
                       element={
                         <Suspense fallback={<LoadingOverlay loading={true} />}>
-                          <TeacherClassroom />
+                          <TeacherOnly><TeacherClassroom /></TeacherOnly>
                         </Suspense>
                       }
                     />

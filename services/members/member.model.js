@@ -20,6 +20,7 @@ const organizationMembershipSchema = new mongoose.Schema(
       type: String,
       required: true,
     },
+    teacher: {type:Boolean, default:false},
     // Profile publicMetadata as Clerk does - no custom field mapping
     publicMetadata: {
       type: mongoose.Schema.Types.Mixed,
@@ -372,6 +373,7 @@ memberSchema.methods.addOrganizationMembership = function (
     id: clerkMembership.id,
     organizationId: organization._id,
     role: clerkMembership.role,
+    teacher: !!clerkMembership.teacher,
     publicMetadata: clerkMembership.publicMetadata || {},
     organization: {
       id: organization.clerkOrganizationId,
@@ -396,7 +398,9 @@ memberSchema.methods.updateOrganizationMembership = function (
   if (!membership) return this;
 
   // Update with Clerk's data structure
+  membership.id = clerkMembership.id;
   membership.role = clerkMembership.role;
+  membership.teacher = !!clerkMembership.teacher;
   membership.publicMetadata = clerkMembership.publicMetadata || {};
   if (clerkMembership.updatedAt) {
     membership.updatedAt = new Date(clerkMembership.updatedAt);
@@ -2165,7 +2169,7 @@ memberSchema.statics.getExistingClerkOrgMembership = async function (
   const memberships =
     await clerkClient.organizations.getOrganizationMembershipList({
       organizationId: clerkOrganizationId,
-      userId: clerkUserId,
+      userId: [clerkUserId],
     });
 
   return memberships?.data?.find(
@@ -2180,7 +2184,7 @@ memberSchema.statics.getOrCreateClerkOrgMembership = async function (
   const memberships =
     await clerkClient.organizations.getOrganizationMembershipList({
       organizationId: clerkOrganizationId,
-      userId: clerkUserId,
+      userId: [clerkUserId],
     });
 
   const existing = memberships?.data?.find(
@@ -2206,7 +2210,7 @@ memberSchema.statics.getOrCreateClerkOrgMembership = async function (
     const membershipsRetry =
       await clerkClient.organizations.getOrganizationMembershipList({
         organizationId: clerkOrganizationId,
-        userId: clerkUserId,
+        userId: [clerkUserId],
       });
 
     const existingRetry = membershipsRetry?.data?.find(
@@ -2233,6 +2237,7 @@ memberSchema.statics.syncOrgMembership = async function (
   const membershipData = {
     id: clerkMembership.id,
     role: clerkMembership.role,
+    teacher: require("../organizations/teacherAccess").hasTeacherAccess(clerkMembership, organization.clerkOrganizationId),
     publicMetadata: clerkMembership.publicMetadata || {},
     createdAt: new Date(clerkMembership.createdAt),
     updatedAt: new Date(clerkMembership.updatedAt),

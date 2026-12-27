@@ -37,6 +37,7 @@ function resultPage(data, total, args) {
 const regexEscape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 async function assertTeacher(scope) {
+  const {supporting,listed}=require("../../platform/access");
   const [classroom, enrollment, member] = await Promise.all([
     Classroom.exists({
       _id: scope.classroomId,
@@ -49,14 +50,12 @@ async function assertTeacher(scope) {
       role: "admin",
       isRemoved: false,
     }),
-    Member.exists({
-      _id: scope.userId,
-      organizationMemberships: {
-        $elemMatch: { organizationId: scope.organization, role: "org:admin" },
-      },
-    }),
+    Member.findById(scope.userId).select("organizationMemberships clerkUserId").lean(),
   ]);
-  if (!classroom || !enrollment || !member)
+  if (classroom && member && (supporting(member.clerkUserId,scope.organization) ||
+      (scope.platformActor===member.clerkUserId && listed(member.clerkUserId)))) return;
+  const approved = member?.organizationMemberships?.some(m=>String(m.organizationId)===String(scope.organization) && m.teacher);
+  if (!classroom || !enrollment || !approved)
     throw error("Teacher access to this classroom is required", 403);
 }
 

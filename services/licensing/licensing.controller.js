@@ -26,6 +26,58 @@ function getClerkPrimaryEmail(clerkUser) {
   return primaryEmailObj?.emailAddress;
 }
 
+// Billing targets are resolved server-side. A co-teacher can run a class
+// without obtaining rights to the owner's private balance or reservations.
+exports.poolContext = async (req, res, next) => {
+  try {
+    if (!req.isTeacher) return next();
+    const school = req.organization;
+    const available = new Set([school.fundingMode || "shared"]);
+    const modes = await Classroom.distinct("fundingMode", {
+      organization: school._id,
+    });
+    for (const mode of modes)
+      if (["shared", "professor", "student"].includes(mode))
+        available.add(mode);
+    req.poolModes = [...available];
+    const mode =
+      req.get("x-billing-mode") ||
+      (req.platform && req.activeClassroom?.fundingMode) ||
+      school.fundingMode ||
+      "shared";
+    if (!available.has(mode))
+      return res.status(403).json({ error: "Funding mode unavailable." });
+    req.billingMode = mode;
+    if (mode === "student") {
+      if (req.method !== "GET" || req.path === "/seat-pools")
+        return res.status(403).json({ error: "Student payments only." });
+    }
+    if (mode === "professor") {
+      req.billingTeacherId = req.user._id;
+      if (req.platform) {
+        const teacher = await require("../platform/staff").approvedTeacher(
+          school,
+          req.get("x-billing-teacher") || req.activeClassroom?.ownership,
+        );
+        req.billingTeacherName =
+          [teacher.firstName, teacher.lastName].filter(Boolean).join(" ") ||
+          teacher.email;
+        req.billingTeacherId = teacher._id;
+        req.auditTarget = String(teacher._id);
+      }
+    }
+    next();
+  } catch (error) {
+    res
+      .status(error.statusCode || 500)
+      .json({
+        error: error.statusCode
+          ? error.message
+          : "Cannot resolve billing access.",
+      });
+  }
+};
+
 exports.getPlans = async function getPlans(req, res) {
   return res.json({
     success: true,
@@ -37,8 +89,15 @@ exports.getSummary = async function getSummary(req, res, next) {
   try {
     const data = await SeatPool.getBillingSummary({
       user: req.user,
+      teacher: req.isTeacher,
+      platform: req.platform,
       organization: req.organization,
+      teacherId: req.billingTeacherId,
+      mode: req.billingMode,
     });
+    data.poolModes = req.poolModes;
+    if (req.billingTeacherName)
+      data.billingTeacherName = req.billingTeacherName;
     return res.json({ success: true, data });
   } catch (error) {
     return next(error);
@@ -58,17 +117,20 @@ exports.getClassroomSummary = async function getClassroomSummary(
       req.organization._id,
     );
     const summary = await Classroom.getClassroomSeatSummary(classroom._id);
+    const seats = await SeatPool.forClassroom(classroom);
     return res.json({
       success: true,
       data: {
         classroom: {
           _id: classroom._id,
           name: classroom.name,
+          fundingMode: classroom.fundingMode,
           joinPolicy: classroom.joinPolicy,
           allowedDomains: classroom.allowedDomains || [],
           allowAnonymousJoin: classroom.allowAnonymousJoin !== false,
         },
         ...summary,
+        availableSeats: seats.floatingAvailable,
       },
     });
   } catch (error) {
@@ -76,20 +138,32 @@ exports.getClassroomSummary = async function getClassroomSummary(
   }
 };
 
-function rosterHandler(preview){
-  return async (req,res,next)=>{
-    try{
-      const classroom=await Classroom.validateAdminAccess(req.params.classroomId,req.clerkUser.id,req.organization._id);
-      const data=await rosterReview.run(classroom,req.clerkUser.id,req.body||{},preview);
-      return res.set("Cache-Control","private, no-store").json({success:true,data});
-    }catch(error){
-      if(error.statusCode)return res.status(error.statusCode).json({error:error.message});
+function rosterHandler(preview) {
+  return async (req, res, next) => {
+    try {
+      const classroom = await Classroom.validateAdminAccess(
+        req.params.classroomId,
+        req.clerkUser.id,
+        req.organization._id,
+      );
+      const data = await rosterReview.run(
+        classroom,
+        req.clerkUser.id,
+        req.body || {},
+        preview,
+      );
+      return res
+        .set("Cache-Control", "private, no-store")
+        .json({ success: true, data });
+    } catch (error) {
+      if (error.statusCode)
+        return res.status(error.statusCode).json({ error: error.message });
       return next(error);
     }
   };
 }
-exports.previewRoster=rosterHandler(true);
-exports.importRoster=rosterHandler(false);
+exports.previewRoster = rosterHandler(true);
+exports.importRoster = rosterHandler(false);
 
 exports.clearRoster = async function clearRoster(req, res, next) {
   try {
@@ -153,8 +227,13 @@ exports.getRosterSeats = async function getRosterSeats(req, res, next) {
     const seats = await RosterSeat.find({
       classroomId,
       organization: req.organization._id,
-    }).sort({ status: 1, email: 1 }).lean();
-    const data=await rosterReview.progress({classroomId,organization:req.organization._id},seats);
+    })
+      .sort({ status: 1, email: 1 })
+      .lean();
+    const data = await rosterReview.progress(
+      { classroomId, organization: req.organization._id },
+      seats,
+    );
     return res.json({ success: true, data });
   } catch (error) {
     return next(error);
@@ -167,7 +246,7 @@ exports.createStudentCheckout = async function createStudentCheckout(
   next,
 ) {
   try {
-    const { classroomId, orgId } = req.body || {};
+    const { classroomId, orgId, studentId } = req.body || {};
     if (!classroomId) {
       return res.status(400).json({
         success: false,
@@ -186,7 +265,7 @@ exports.createStudentCheckout = async function createStudentCheckout(
       ? await Organization.findOne({ clerkOrganizationId: orgId })
       : req.organization;
 
-    if (!organization) {
+    if (!organization || !Organization.inWorkspace(organization)) {
       return res.status(404).json({
         success: false,
         error: "Organization not found",
@@ -214,10 +293,15 @@ exports.createStudentCheckout = async function createStudentCheckout(
       joinPolicy: classroom.joinPolicy,
       joinSource: "invite_link",
     });
-    if (classroom.allowAnonymousJoin === false || classroom.joinPolicy === "roster_only") {
-      const rosterSeat = await require("./enrollmentWindow").reservation(
+    let rosterSeat;
+    if (
+      classroom.allowAnonymousJoin === false ||
+      classroom.joinPolicy === "roster_only"
+    ) {
+      rosterSeat = await require("./enrollmentWindow").joinReservation(
         classroom,
         email || SeatClaim.getPrimaryEmail(req.user),
+        studentId,
       );
       join.assertRosterAccessAllowed({
         classroom,
@@ -225,11 +309,28 @@ exports.createStudentCheckout = async function createStudentCheckout(
         joinPolicy: classroom.joinPolicy,
       });
     }
+    // A seat may have become available since the student saw the paywall.
+    // Never start a second charge or consume a seat from the checkout endpoint.
+    if (
+      await SeatClaim.findFunding({
+        classroom,
+        member: req.user,
+        studentEmail: email,
+      })
+    ) {
+      return res.status(409).json({
+        success: false,
+        code: "SEAT_AVAILABLE",
+        error:
+          "You have access to a seat. Join the classroom again without paying.",
+      });
+    }
     const session = await createStudentSeatCheckoutSession({
       organization,
       member: req.user,
       classroom,
-      customerEmail: getClerkPrimaryEmail(req.clerkUser),
+      rosterSeatId: rosterSeat?._id,
+      customerEmail: email,
     });
 
     return res.json({
@@ -248,7 +349,7 @@ exports.createStudentCheckout = async function createStudentCheckout(
 exports.createOrgCheckout = async function createOrgCheckout(req, res, next) {
   try {
     const { quantity } = req.body || {};
-    const seatCount = Math.max(Number(quantity || 1), 1);
+    const seatCount = Number(quantity ?? 1);
 
     if (!isStripeConfigured()) {
       return res.status(501).json({
@@ -257,7 +358,12 @@ exports.createOrgCheckout = async function createOrgCheckout(req, res, next) {
       });
     }
 
+    if (!Number.isSafeInteger(seatCount) || seatCount < 1)
+      return res.status(400).json({ error: "Invalid quantity." });
     const session = await createOrgSeatCheckoutSession({
+      teacherId: req.billingTeacherId,
+      mode: req.billingMode,
+      platform: req.platform,
       organization: req.organization,
       member: req.user,
       quantity: seatCount,
@@ -278,19 +384,30 @@ exports.createOrgCheckout = async function createOrgCheckout(req, res, next) {
   }
 };
 
-exports.getOrgCheckoutStatus = async function getOrgCheckoutStatus(req, res, next) {
+exports.getOrgCheckoutStatus = async function getOrgCheckoutStatus(
+  req,
+  res,
+  next,
+) {
   try {
     const sessionId = String(req.query.sessionId || "");
-    if (!sessionId) return res.status(400).json({ error: "sessionId is required" });
+    if (!sessionId)
+      return res.status(400).json({ error: "sessionId is required" });
     const record = await StripeCheckoutRecord.findOne({
       stripeSessionId: sessionId,
       organization: req.organization._id,
       purchaserUserId: req.user._id,
       type: "org_seats",
-    }).select("status").lean();
+    })
+      .select("status")
+      .lean();
     // Only a committed seat credit is a successful return from Checkout.
-    const status = ["completed", "failed"].includes(record?.status) ? record.status : "pending";
-    return res.set("Cache-Control", "no-store").json({ success: true, data: { status } });
+    const status = ["completed", "failed"].includes(record?.status)
+      ? record.status
+      : "pending";
+    return res
+      .set("Cache-Control", "no-store")
+      .json({ success: true, data: { status } });
   } catch (error) {
     return next(error);
   }
@@ -317,9 +434,12 @@ exports.getStudentCheckoutStatus = async function getStudentCheckoutStatus(
       });
     }
 
-    const session = await getStripeClient().checkout.sessions.retrieve(sessionId);
+    const session =
+      await getStripeClient().checkout.sessions.retrieve(sessionId);
     const metadata = session.metadata || {};
     const isOwnedStudentCheckout =
+      (!process.env.SCALE_WORKSPACE_ID ||
+        metadata.scaleWorkspace === process.env.SCALE_WORKSPACE_ID) &&
       metadata.type === "student_seat" &&
       Boolean(metadata.organizationId) &&
       String(metadata.purchaserUserId || "") === String(req.user._id);
@@ -332,13 +452,15 @@ exports.getStudentCheckoutStatus = async function getStudentCheckoutStatus(
     }
 
     if (session.payment_status !== "paid") {
-      const failed = session.status === "complete" && await StripeCheckoutRecord.exists({
-        stripeSessionId: session.id,
-        organization: metadata.organizationId,
-        purchaserUserId: req.user._id,
-        type: "student_seat",
-        status: "failed",
-      });
+      const failed =
+        session.status === "complete" &&
+        (await StripeCheckoutRecord.exists({
+          stripeSessionId: session.id,
+          organization: metadata.organizationId,
+          purchaserUserId: req.user._id,
+          type: "student_seat",
+          status: "failed",
+        }));
       return res.json({
         success: true,
         data: {
@@ -366,7 +488,8 @@ exports.getStudentCheckoutStatus = async function getStudentCheckoutStatus(
       });
       if (
         room?.enrollmentEndsAt &&
-        Date.now() > +room.enrollmentEndsAt + require("./enrollmentWindow").graceMs
+        Date.now() >
+          +room.enrollmentEndsAt + require("./enrollmentWindow").graceMs
       ) {
         return res.json({
           success: true,
@@ -400,7 +523,9 @@ exports.getStudentAccess = async function getStudentAccess(req, res, next) {
       .populate({
         path: "classroomId",
         select: "name description",
-        match: { $nor: [{ closedAccess: "none", closesAt: { $lte: new Date() } }] },
+        match: {
+          $nor: [{ closedAccess: "none", closesAt: { $lte: new Date() } }],
+        },
       })
       .populate("seatPoolId", "planKey status")
       .sort({ claimedAt: -1 });
@@ -416,6 +541,7 @@ exports.getSeatPools = async function getSeatPools(req, res, next) {
     const pool = await SeatPool.findOrCreateOrgSeatPool(
       req.organization,
       req.clerkUser.id,
+      { teacherId: req.billingTeacherId },
     );
     return res.json({ success: true, data: [pool] });
   } catch (error) {
@@ -423,9 +549,23 @@ exports.getSeatPools = async function getSeatPools(req, res, next) {
   }
 };
 
-exports.getSeatReservations = async function getSeatReservations(req, res, next) {
+exports.getSeatReservations = async function getSeatReservations(
+  req,
+  res,
+  next,
+) {
   try {
-    const reservations = await OrgSeatReservation.listReservations(req.organization._id);
+    const reservations =
+      req.billingMode === "student"
+        ? []
+        : await OrgSeatReservation.listReservations(
+            req.organization._id,
+            req.billingTeacherId,
+          );
+    for (const r of reservations) {
+      delete r.claimedClassroomId;
+      delete r.claimedBy;
+    }
     return res.json({ success: true, data: reservations });
   } catch (error) {
     return next(error);
@@ -447,6 +587,7 @@ exports.createSeatReservation = async function createSeatReservation(
     }
 
     const reservation = await OrgSeatReservation.createReservation({
+      teacherId: req.billingTeacherId,
       organization: req.organization,
       email,
       createdBy: req.clerkUser.id,
@@ -474,6 +615,7 @@ exports.revokeSeatReservation = async function revokeSeatReservation(
   try {
     const { id } = req.params;
     const reservation = await OrgSeatReservation.revokeReservation({
+      teacherId: req.billingTeacherId,
       organization: req.organization,
       reservationId: id,
       updatedBy: req.clerkUser.id,
@@ -495,7 +637,7 @@ exports.revokeSeatReservation = async function revokeSeatReservation(
 
 exports.grantSeat = async function grantSeat(req, res, next) {
   try {
-    const { userId, email, classroomId, source, reason } = req.body || {};
+    const { userId, email, classroomId, reason } = req.body || {};
     const normalizedEmail = String(email || "")
       .trim()
       .toLowerCase();
@@ -510,7 +652,7 @@ exports.grantSeat = async function grantSeat(req, res, next) {
     const classroom = await Classroom.validateAdminAccess(
       classroomId,
       req.clerkUser.id,
-      req.organization._id
+      req.organization._id,
     );
 
     const member = normalizedEmail
@@ -519,7 +661,7 @@ exports.grantSeat = async function grantSeat(req, res, next) {
     const organizationMembership = member?.getOrganizationMembership(
       req.organization,
     );
-    if (!member || !organizationMembership) {
+    if (!member || !organizationMembership || organizationMembership.teacher) {
       return res.status(404).json({
         success: false,
         error: normalizedEmail
@@ -532,7 +674,9 @@ exports.grantSeat = async function grantSeat(req, res, next) {
       classroom,
       organization: req.organization,
       member,
-      source,
+      studentEmail:
+        normalizedEmail ||
+        (await member.getEmailFromClerk?.({ throwOnError: true })),
       reason,
       grantedBy: req.clerkUser.id,
     });

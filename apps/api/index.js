@@ -242,11 +242,13 @@ async function main() {
       await mongoose.connect(url);
     } catch (err) {
       console.error("Failed to connect to MongoDB: ", err);
-      setTimeout(connectWithRetry, 5000);
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      return connectWithRetry();
     }
   };
 
   await connectWithRetry();
+  await require("../../services/platform/teacherMigration").migrateConfiguredTeachers(mongoose.connection);
 
   // Ensure the global (developer-managed) classroom template exists.
   // This is safe to run on every startup (idempotent).
@@ -258,7 +260,7 @@ async function main() {
     // Ensure every organization has the default template copied locally.
     // This is safe to run on every startup (idempotent).
     const Organization = require("../../services/organizations/organization.model");
-    const organizations = await Organization.find({}).select("_id").lean();
+    const organizations = await Organization.find(Organization.workspaceFilter()).select("_id").lean();
     const systemUserId = "system_startup";
 
     for (const org of organizations) {

@@ -23,6 +23,7 @@ import ClassroomStudentTransferDialog from "@/components/ClassroomStudentTransfe
 import RosterImportPanel from "@/components/RosterImportPanel";
 import VariableDefinitions from "../Settings/VariableDefinitions";
 import MetricDefinitions from "../Settings/MetricDefinitions";
+import TeachingTeam from "@/components/TeachingTeam";
 import TeacherPreferencesPanel from "./TeacherPreferencesPanel";
 import LoadingOverlay from "../../../components/LoadingOverlay";
 import { AutomationTasksPanel } from "@/components/AutomationTasksPanel";
@@ -74,7 +75,7 @@ const resolveTab = (raw: string | null): ClassroomTab | null => {
 const SAVE_TABS = new Set<ClassroomTab>(["details", "automation", "prompts"]);
 
 const TeacherClassroom: React.FC = () => {
-  const { userRole, isLoading } = useAuth();
+  const { userRole, isLoading, memberId, platformAdmin } = useAuth();
   const globalContext = useGlobalContext();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -86,9 +87,7 @@ const TeacherClassroom: React.FC = () => {
     [searchParams]
   );
 
-  const [activeTab, setActiveTab] = useState<ClassroomTab>(
-    tabFromUrl ?? "details"
-  );
+  const activeTab:ClassroomTab = tabFromUrl ?? "details";
 
   useEffect(() => {
     const raw = searchParams.get("tab");
@@ -100,14 +99,10 @@ const TeacherClassroom: React.FC = () => {
       });
       return;
     }
-    if (tabFromUrl && tabFromUrl !== activeTab) {
-      setActiveTab(tabFromUrl);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabFromUrl, searchParams]);
+  }, [searchParams,setSearchParams]);
 
   const setTab = (tab: ClassroomTab) => {
-    setActiveTab(tab);
+
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.set("tab", tab);
@@ -223,7 +218,7 @@ const TeacherClassroom: React.FC = () => {
         ? (classroom as { prompts?: ClassroomPrompt[] }).prompts ?? []
         : []
     );
-    const automation = (classroom as any).automationSettings || {};
+    const automation: Partial<import("@/types/classroom").ClassroomAutomationSettings> = classroom.automationSettings || {};
     setAutomationEnabled(automation.enabled || false);
     setTimezone(automation.timezone || "America/Chicago");
     setDefaultReleaseDay(automation.defaultReleaseDay || "Monday");
@@ -248,7 +243,7 @@ const TeacherClassroom: React.FC = () => {
     const promptsChanged =
       JSON.stringify(prompts ?? []) !== JSON.stringify(currentPrompts);
 
-    const currentAutomation = (classroom as any).automationSettings || {};
+    const currentAutomation: Partial<import("@/types/classroom").ClassroomAutomationSettings> = classroom.automationSettings || {};
     const automationChanged =
       automationEnabled !== (currentAutomation.enabled || false) ||
       timezone !== (currentAutomation.timezone || "America/Chicago") ||
@@ -397,7 +392,6 @@ const TeacherClassroom: React.FC = () => {
       await licensingService.grantSeat({
         userId: grantStudent.id,
         classroomId,
-        source: "manual_comp",
         reason: grantReason.trim() || undefined,
       });
       globalContext?.showToast?.(
@@ -432,9 +426,9 @@ const TeacherClassroom: React.FC = () => {
       const seatAction = response?.data?.seatRelease?.action;
       const seatMessage =
         seatAction === "released_to_org"
-          ? "Student removed. Organization seat returned to the pool."
+          ? "Student removed. Seat returned to its original balance."
           : seatAction === "held"
-            ? "Student removed. Their paid seat is held for reuse in another class."
+            ? "Student removed. Their pass remains valid only for this classroom."
             : "Student removed from classroom";
       globalContext?.showToast?.(seatMessage, "success");
       setIsRemoveStudentDialogOpen(false);
@@ -767,7 +761,7 @@ const TeacherClassroom: React.FC = () => {
                     id="feedback-mode"
                     className="input"
                     value={defaultFeedbackReleaseMode}
-                    onChange={(e) => setDefaultFeedbackReleaseMode(e.target.value as any)}
+                    onChange={(e) => setDefaultFeedbackReleaseMode(e.target.value as typeof defaultFeedbackReleaseMode)}
                   >
                     <option value="IMMEDIATE">Immediate (upon calculation)</option>
                     <option value="DELAYED">Delayed (scheduled date/time)</option>
@@ -784,7 +778,7 @@ const TeacherClassroom: React.FC = () => {
                     id="missing-policy"
                     className="input"
                     value={missingSubmissionPolicy}
-                    onChange={(e) => setMissingSubmissionPolicy(e.target.value as any)}
+                    onChange={(e) => setMissingSubmissionPolicy(e.target.value as typeof missingSubmissionPolicy)}
                   >
                     <option value="USE_DEFAULTS">Use Default Variables</option>
                     <option value="FORWARD_PREVIOUS">Repeat Previous Submission</option>
@@ -922,8 +916,7 @@ const TeacherClassroom: React.FC = () => {
             <div className="card">
               <h2 className="heading-md mb-2">Enrolled Students</h2>
               <p className="text-text-muted text-sm mb-4">
-                Transfer students to another classroom in your organization.
-                Their organization seat moves with them.
+                You can transfer a student between classes using the same prepaid balance. Individual passes stay with the original class.
               </p>
               <StudentList
                 key={`${classroomId}:${rosterRefreshKey}`}
@@ -974,6 +967,8 @@ const TeacherClassroom: React.FC = () => {
           {!isLoadingClassroom && !loadError && activeTab === "preferences" && (
           <div className="space-y-8">
             <TeacherPreferencesPanel />
+            {(platformAdmin || memberId === (classroom?.ownership?._id || String(classroom?.ownership))) &&
+              <TeachingTeam key={classroomId} room={classroomId} />}
 
             <div className="danger-zone-card">
               <h2 className="danger-zone-title">Danger Zone</h2>
@@ -994,11 +989,11 @@ const TeacherClassroom: React.FC = () => {
                   classroomId={classroomId}
                   disabled={isLoadingClassroom || !!loadError}
                 />
-                <ClassroomDeleteAction
+                {(platformAdmin || memberId === (classroom?.ownership?._id || String(classroom?.ownership))) && <ClassroomDeleteAction
                   classroomId={classroomId}
                   classroomName={classroom?.name || "Classroom"}
                   disabled={isLoadingClassroom || !!loadError}
-                />
+                />}
               </div>
             </div>
           </div>
@@ -1098,12 +1093,12 @@ const TeacherClassroom: React.FC = () => {
             <p className="text-danger font-medium">{grantStudentError}</p>
           ) : null}
           <p className="text-text-muted">
-            Grant an organization seat to{" "}
+            Grant a prepaid seat to{" "}
             <strong>
               {grantStudent?.name || grantStudent?.email || "this student"}
             </strong>{" "}
             and enroll them in this class. This consumes one seat from your
-            organization pool.
+            classroom’s prepaid balance.
           </p>
           <label className="flex flex-col gap-1">
             <span className="label">Reason (optional)</span>

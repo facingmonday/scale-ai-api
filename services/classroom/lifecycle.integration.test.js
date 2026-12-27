@@ -11,7 +11,6 @@ const Challenge = require("../challenge/challenge.model");
 const lifecycle = require("./lifecycle");
 const access = require("./learnerAccess");
 const windowPolicy = require("../licensing/enrollmentWindow");
-const Allowance = require("../licensing/classroomAllowance.model");
 const SeatClaim = require("../licensing/seatClaim.model");
 const Roster = require("../licensing/rosterSeat.model");
 const Enrollment = require("../enrollment/enrollment.model");
@@ -28,7 +27,7 @@ const make = (name = "Training") =>
   new Classroom({ ...common, name, ownership: owner });
 const room = async () => {
   const doc = make();
-  await doc.saveWithReservation();
+  await doc.save();
   return doc;
 };
 const exercise = (doc, extra = {}) =>
@@ -40,7 +39,6 @@ const exercise = (doc, extra = {}) =>
     publishMode: "MANUAL",
     ...extra,
   });
-const capacity = () => Allowance.capacity(organization);
 const advance = async (doc, args, now = new Date()) =>
   lifecycle.change(await Classroom.findById(doc._id), args, actor, now);
 const earlier = (ms) => new Date(Date.now() - ms);
@@ -49,7 +47,7 @@ const later = (ms) => new Date(Date.now() + ms);
 test.before(async () => {
   await setupTestDb({ replicaSet: true });
   await Promise.all(
-    [Classroom, Challenge, SeatClaim, Allowance, Roster, File, Enrollment].map(
+    [Classroom, Challenge, SeatClaim, Roster, File, Enrollment].map(
       (Model) => Model.init(),
     ),
   );
@@ -80,46 +78,27 @@ test("date only includes the full local day, honors DST and rejects ambiguous or
   }
 });
 
-test("new reservations compete for one slot, grants are idempotent, previous classes are grandfathered", async () => {
-  const previous = make("Previous semester");
-  await previous.save();
-  const start = await capacity();
-  assert.equal(start.available, start.limit);
-  await Promise.all(Array.from({ length: start.limit - 1 }, () => room()));
-  const attempts = await Promise.allSettled([room(), room()]);
-  assert.equal(attempts.filter((r) => r.status === "fulfilled").length, 1);
-  assert.equal(
-    attempts.find((r) => r.status === "rejected").reason.code,
-    "CLASSROOM_LIMIT_REACHED",
-  );
-  assert.equal((await capacity()).available, 0);
-  const grant = {
+test("any number of classrooms can open without grants or seat purchases", async () => {
+  const classes = await Promise.all(Array.from({ length: 6 }, () => room()));
+  const ignored = await applyClerkSeatGrant({
     organizationId: organization,
-    privateMetadata: {
-      classroomGrant: { id: "purchase-42", quantity: 2, reason: "Spring" },
-    },
-  };
-  await Promise.all([applyClerkSeatGrant(grant), applyClerkSeatGrant(grant)]);
-  assert.equal((await capacity()).available, 2);
-  await Classroom.deleteClassroom(previous._id, organization);
-  assert.equal((await capacity()).available, 2);
-  await Classroom.deleteClassroom(
-    attempts.find((r) => r.status === "fulfilled").value._id,
-    organization,
-  );
-  assert.equal((await capacity()).available, 3);
+    privateMetadata: { classroomGrant: { id: "legacy", quantity: 2, reason: "Spring" } },
+  });
+  assert.equal(ignored.ignored, true);
+  assert.equal(await Classroom.countDocuments({ organization }), 6);
+  assert.equal(await SeatClaim.countDocuments({ organization }), 0);
+  const challenge = await exercise(classes[5]);
+  await challenge.publish(actor);
+  assert.ok((await Classroom.findById(classes[5]._id)).enrollmentEndsAt);
 });
 
-test("first real publication consumes exactly one allocation even after unpublish, reopen and deletion", async () => {
+test("first real publication starts enrollment once across unpublish and reopen", async () => {
   const doc = await room();
-  assert.equal((await capacity()).reserved, 1);
   await advance(doc, { action: "enrollment", enrollmentDays: 30 });
   const challenge = await exercise(doc);
   await challenge.publish(actor);
   const first = await Classroom.findById(doc._id);
   assert.ok(first.firstChallengeOpenedAt && first.enrollmentEndsAt);
-  assert.equal((await capacity()).used, 1);
-  assert.equal((await capacity()).reserved, 0);
   await assert.rejects(
     advance(doc, { action: "enrollment", enrollmentDays: 3 }),
     { code: "INVALID_TRANSITION" },
@@ -132,18 +111,15 @@ test("first real publication consumes exactly one allocation even after unpublis
   assert.deepEqual(returned.enrollmentEndsAt, first.enrollmentEndsAt);
   await windowPolicy.check(returned, { _id: id() });
   await Classroom.deleteClassroom(doc._id, organization);
-  assert.equal((await capacity()).used, 1);
 });
 
-test("failed publication rolls back the enrollment clock and reservation", async (t) => {
+test("failed publication rolls back the enrollment clock", async (t) => {
   const doc = await room();
   const challenge = await exercise(doc);
   t.mock.method(challenge, "save", async () => {
     throw new Error("Write interrupted");
   });
   await assert.rejects(challenge.publish(actor), /Write interrupted/);
-  assert.equal((await capacity()).reserved, 1);
-  assert.equal((await capacity()).used, 0);
   assert.ok(!(await Classroom.findById(doc._id)).firstChallengeOpenedAt);
 });
 
@@ -219,7 +195,6 @@ test("reschedule, cancel, warn on conflicts, block submissions at cutoff and pre
   assert.equal(await SeatClaim.countDocuments({ status: "active" }), 2);
   assert.equal(await Enrollment.countDocuments({ isRemoved: false }), 2);
   await advance(other, { action: "access", access: "read_only" });
-  assert.equal((await capacity()).reserved, 2);
 });
 
 test("a delayed worker skips missed events even after reopen and opens only a future challenge", async () => {
@@ -245,7 +220,6 @@ test("a delayed worker skips missed events even after reopen and opens only a fu
   );
   assert.equal((await Challenge.findById(past._id)).isPublished, false);
   assert.equal((await Challenge.findById(future._id)).isPublished, true);
-  assert.equal((await capacity()).used, 1);
 });
 
 test("after the deadline only a reserved identity or a timely payment can enter an open class", async () => {
@@ -297,7 +271,7 @@ test("after the deadline only a reserved identity or a timely payment can enter 
   );
 });
 
-test("the payment event time determines eligibility and a late purchase remains a reusable pass", async (t) => {
+test("the payment event time determines eligibility and a late purchase remains held for its classroom", async (t) => {
   const Member = require("../members/member.model");
   const {
     handleStripeWebhookEvent,
@@ -340,7 +314,7 @@ test("the payment event time determines eligibility and a late purchase remains 
     code: "ENROLLMENT_ENDED",
   });
   assert.equal(
-    (await SeatClaim.findHeldStudentClaim(organization, late._id)).id,
+    (await SeatClaim.findFunding({ classroom: doc, member: late })).claim.id,
     held.claim.id,
   );
   const reserved = await student();
@@ -459,6 +433,7 @@ test("only managers in the classroom organization can change lifecycle settings"
     ["sim_teacher", "org:admin", organization, 200],
   ]) {
     await Member.create({
+      ...(id==="sim_teacher" && {_id:doc.ownership}),
       clerkUserId: id,
       createdAt: new Date(),
       organizationMemberships: [
@@ -526,7 +501,7 @@ test("a saved Vault download follows current access and preserves an independent
   async function request(doc, file) {
     const req = {
       method: "GET",
-      headers: { "x-classroom": String(doc._id) },
+      get: name=>name==="x-classroom"?String(doc._id):undefined,
       user: { _id: learner },
       clerkUser: { id: "sim_student" },
       organization: { _id: organization },
@@ -661,7 +636,7 @@ test("Vault listings honor file visibility, strip raw links and preserve copies"
     visibility: "teachers",
   });
   await File.create({ ...common, classroomId: null, visibility: "everyone" });
-  assert.equal(await File.countDocuments(vault.visible(req)), 2);
+  assert.equal(await File.countDocuments(vault.visible(req)), 1);
   const item = vault.present(first);
   assert.ok(item.downloadable && !item.url && !item.key && !item.payload.gamma);
   await vault.remove(first);

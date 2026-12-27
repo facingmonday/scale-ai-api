@@ -12,6 +12,7 @@ import {
   useClerk,
 } from "@clerk/clerk-react";
 import { useNavigate } from "react-router-dom";
+import axios from "axios";
 import { AuthenticationRequiredError } from "../services/authenticatedRequest";
 import authService from "../services/auth";
 import TokenHandler from "../services/base";
@@ -19,7 +20,11 @@ import type { Classroom } from "../types/classroom";
 import type { BillingSummary } from "../types/licensing";
 import { CLERK_JWT_TEMPLATE } from "../config";
 
-type ClerkOrganizationLike = { id?: string; name?: string | null };
+type ClerkOrganizationLike = {
+  fundingMode?: "shared" | "student" | "professor";
+  id?: string;
+  name?: string | null;
+};
 type ClerkOrganizationMembershipLike = {
   role?: string;
   organization?: ClerkOrganizationLike;
@@ -59,12 +64,17 @@ interface AuthContextType {
   user: ClerkUserLike | null | undefined;
   routes: BackendRouteNode[];
   organization: ClerkOrganizationLike | null | undefined;
+  platformAdmin: boolean;
+  platformMfaRequired: boolean;
+  memberId?: string;
   userRole: string | null;
   activeClassroom: Classroom | null;
   setNewActiveClassroom: (classroom: Classroom) => Promise<void>;
   clearActiveClassroom: () => Promise<void>;
   logout: () => Promise<void>;
-  refetchMe: (signal?: AbortSignal) => Promise<
+  refetchMe: (
+    signal?: AbortSignal,
+  ) => Promise<
     | { activeClassroom: Classroom | null; routes: BackendRouteNode[] }
     | undefined
   >;
@@ -81,52 +91,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 }) => {
   const { isSignedIn, getToken } = useClerkAuth();
   const { user } = useUser();
-  const { organization } = useOrganization();
+  const { organization: clerkOrganization } = useOrganization();
   const clerk = useClerk();
   const navigate = useNavigate();
   const [routes, setRoutes] = useState<BackendRouteNode[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [activeClassroom, setActiveClassroom] = useState<Classroom | null>(
-    null
+    null,
   );
   const [billing, setBilling] = useState<BillingSummary | null>(null);
 
-  const isOrgResolved =
-    user &&
-    user.organizationMemberships &&
-    user.organizationMemberships.length > 0 &&
-    organization;
+  const [organization, setOrganization] =
+    useState<ClerkOrganizationLike | null>(null);
+  const [userRole, setUserRole] = useState<string | null>(null);
+  const [memberId, setMemberId] = useState<string>();
+  const [platformAdmin, setPlatformAdmin] = useState(false);
+  const [platformMfaRequired, setPlatformMfaRequired] = useState(false);
 
-  // ---------------------------------------------------------------------------
-  // Ensure Clerk "active organization" is set (prevents RootRedirect infinite loading)
-  // ---------------------------------------------------------------------------
-  const didAutoSetOrgRef = React.useRef(false);
-  useEffect(() => {
-    if (!isSignedIn) return;
-    if (organization?.id) return;
-    if (!user || !Array.isArray(user.organizationMemberships)) return;
-    if (user.organizationMemberships.length === 0) return;
-    if (didAutoSetOrgRef.current) return;
-
-    const first = user.organizationMemberships[0];
-    const orgId = first?.organization?.id;
-    if (!orgId) return;
-
-    didAutoSetOrgRef.current = true;
-    void clerk.setActive({ organization: orgId }).catch((e) => {
-      // allow retry if it failed (e.g., transient)
-      didAutoSetOrgRef.current = false;
-      console.error("Failed to auto-set active organization:", e);
-    });
-  }, [clerk, isSignedIn, organization?.id, user]);
-
-  // ---------------------------------------------------------------------------
   // Token bridge (replaces ClerkAuthProvider)
   // ---------------------------------------------------------------------------
   useEffect(() => {
     TokenHandler.setTokenGetter((options) =>
-      getToken({ ...options, ...(CLERK_JWT_TEMPLATE ? { template: CLERK_JWT_TEMPLATE } : {}) })
+      getToken({
+        ...options,
+        ...(CLERK_JWT_TEMPLATE ? { template: CLERK_JWT_TEMPLATE } : {}),
+      }),
     );
   }, [getToken]);
 
@@ -142,6 +132,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       | undefined
     > => {
       if (!isSignedIn) return undefined;
+      opts?.signal?.throwIfAborted();
 
       const silent = opts?.silent ?? true;
       if (!silent) {
@@ -153,6 +144,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         opts?.signal?.throwIfAborted();
         const classroom = data?.activeClassroom || null;
         const routesData = data?.routes || [];
+        setOrganization(data?.organization || null);
+        setUserRole(data?.userRole || null);
+        setMemberId(data?.user?._id);
+        setPlatformAdmin(!!data?.platformAdmin);
+        setPlatformMfaRequired(!!data?.platformMfaRequired);
         setRoutes(routesData);
         setActiveClassroom(classroom);
         setBilling(data?.billing || null);
@@ -161,31 +157,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         opts?.signal?.throwIfAborted();
         console.error("Failed to fetch auth context:", err);
         if (err instanceof AuthenticationRequiredError) {
-          setAuthError(
-            "Your session has expired. Please sign in again."
-          );
+          setAuthError("Your session has expired. Please sign in again.");
+          window.sessionStorage?.removeItem("scaleSchool");
+          window.sessionStorage?.removeItem("scaleRoom");
           await clerk.signOut();
           return undefined;
         }
 
+        if (
+          axios.isAxiosError(err) &&
+          err.response?.data?.code === "TEACHER_INVITE_REQUIRED"
+        ) {
+          setRoutes([]);
+          setBilling(null);
+          setActiveClassroom(null);
+          setAuthError(
+            "Teacher access requires a SCALE invitation for this organization. Open your invitation email or contact SCALE.",
+          );
+          return undefined;
+        }
         setAuthError("Failed to load auth context. Please try again.");
         return undefined;
       } finally {
-        setIsLoading(false);
+        if (!opts?.signal?.aborted) setIsLoading(false);
       }
     },
-    [clerk, isSignedIn]
+    [clerk, isSignedIn],
   );
 
   useEffect(() => {
-    if (isSignedIn) {
-      fetchMe();
-    } else {
-      setRoutes([]);
-      setBilling(null);
-      setIsLoading(false);
-    }
-  }, [isSignedIn, organization?.id, fetchMe]);
+    if (!isSignedIn) return;
+    const controller = new AbortController();
+    // Clerk can replace its session while an organization switch is settling.
+    const start = window.setTimeout(() => {
+      void fetchMe({ silent: false, signal: controller.signal }).catch(
+        (err) => {
+          if (!controller.signal.aborted) console.error(err);
+        },
+      );
+    }, 0);
+    return () => {
+      window.clearTimeout(start);
+      controller.abort();
+    };
+  }, [isSignedIn, clerkOrganization?.id, fetchMe]);
 
   // ---------------------------------------------------------------------------
   // Classroom setters
@@ -235,6 +250,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     try {
       setRoutes([]);
       setActiveClassroom(null);
+      window.sessionStorage?.removeItem("scaleSchool");
+      window.sessionStorage?.removeItem("scaleRoom");
       await clerk.signOut();
       navigate("/auth", { replace: true });
     } catch (err) {
@@ -243,38 +260,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   // ---------------------------------------------------------------------------
-  // Compute user role based on current organization
-  // ---------------------------------------------------------------------------
-  const userRole = React.useMemo(() => {
-    if (!user || !organization) return null;
-
-    const memberships: ClerkOrganizationMembershipLike[] =
-      user.organizationMemberships || [];
-
-    // Try to match by Clerk organization ID
-    const membership = memberships.find((m) => {
-      // Match by Clerk ID: organization.id === membership.organization.id
-      if (organization.id && m.organization?.id === organization.id) {
-        return true;
-      }
-
-      // Fallback: Match by MongoDB ObjectId if available
-      // organization._id === membership.organizationId
-      const orgWithId = organization as unknown as { _id?: string };
-      if (orgWithId._id && m.organizationId === orgWithId._id) {
-        return true;
-      }
-
-      return false;
-    });
-
-    return membership?.role || null;
-  }, [user, organization]);
-
   const switchOrganization = async (organizationId: string) => {
     if (!clerk) return;
 
     try {
+      window.sessionStorage?.removeItem("scaleSchool");
+      window.sessionStorage?.removeItem("scaleRoom");
       await clerk.setActive({ organization: organizationId });
       setRoutes([]); // Reset route fetch status to trigger a refetch
       // The organization change will be detected by the useEffect and trigger a page refresh
@@ -286,46 +277,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   // ---------------------------------------------------------------------------
-  // Organization membership guard
-  // ---------------------------------------------------------------------------
-  useEffect(() => {
-    if (!isSignedIn || isLoading || !isOrgResolved) return;
-
-    const hasOrganization = user.organizationMemberships.length > 0;
-
-    const params = new URLSearchParams(window.location.search);
-    const hasJoinParams = !!params.get("orgId") && !!params.get("classroomId");
-
-    const isJoinFlow =
-      hasJoinParams ||
-      window.location.pathname === "/join" ||
-      window.location.pathname === "/join-organization" ||
-      window.location.pathname.startsWith("/classrooms/");
-
-    if (!hasOrganization && !isJoinFlow) {
-      navigate("/join-organization", { replace: true });
-      return;
-    }
-
-    const targetPath = "/";
-
-    if (
-      hasOrganization &&
-      !activeClassroom &&
-      window.location.pathname !== targetPath &&
-      window.location.pathname !== "/classrooms" &&
-      window.location.pathname !== "/classrooms/new" &&
-      window.location.pathname !== "/join" &&
-      window.location.pathname !== "/join-organization" &&
-      !(userRole === "org:admin" && window.location.pathname === "/settings") &&
-      !hasJoinParams &&
-      window.location.pathname !== "/profile"
-    ) {
-      navigate(targetPath, { replace: true });
-    }
-  }, [isSignedIn, isLoading, isOrgResolved, user, activeClassroom, navigate, userRole]);
-
-  //todo: add a proper access control system
   const hasAccess = true;
 
   return (
@@ -337,6 +288,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         routes,
         organization,
         userRole,
+        memberId,
+        platformAdmin,
+        platformMfaRequired,
         activeClassroom,
         switchOrganization,
         setNewActiveClassroom,

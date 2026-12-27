@@ -187,7 +187,7 @@ async function run(classroom, actor, input, preview) {
   };
   const availability =
     classroom.billingMode === "teacher_paid_roster"
-      ? (await SeatPool.getOrgSeatAvailability(scope.organization))
+      ? (await SeatPool.forClassroom(classroom))
           .floatingAvailable
       : null;
   async function execute(session) {

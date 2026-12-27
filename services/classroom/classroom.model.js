@@ -187,6 +187,8 @@ async function buildLeaderboardCategory({
  *           enum: [invite_link, open, roster_only, closed]
  *         studentPaysAllowed:
  *           type: boolean
+ *           deprecated: true
+ *           description: Legacy setting. Students pay when no prepaid seat or class pass is available.
  *         allowedDomains:
  *           type: array
  *           items:
@@ -304,9 +306,8 @@ async function buildLeaderboardCategory({
  *           items:
  *             $ref: '#/components/schemas/LeaderboardCategory'
  */
-const Allowance = require("../licensing/classroomAllowance.model");
 const classroomSchema = new mongoose.Schema({
-  allocationManaged: { type: Boolean, immutable: true },
+  fundingMode: {type:String, enum:["shared","professor","student"], default:"shared", immutable:true},
   firstChallengeOpenedAt: Date,
   enrollmentDays: { type: Number, default: 14, min: 1, max: 30, validate: Number.isInteger },
   enrollmentEndsAt: Date,
@@ -489,7 +490,7 @@ classroomSchema.statics.getDashboard = async function (
     organization: organizationId,
   })
     .select(
-      "name description isActive closesAt closedAccess enrollmentEndsAt enrollmentDays firstChallengeOpenedAt allocationManaged automationSettings lifecycleRevision",
+      "name description isActive closesAt closedAccess enrollmentEndsAt enrollmentDays firstChallengeOpenedAt automationSettings lifecycleRevision",
     )
     .lean();
 
@@ -908,7 +909,7 @@ classroomSchema.statics.validateAdminAccess = async function (
     throw new Error("Class not found");
   }
 
-  // Resolve Clerk user -> Member (needed for ownership/enrollment/org-role checks)
+  if (require("../platform/access").supporting(clerkUserId, organizationId, classroomId)) return classDoc;
   const Member = require("../members/member.model");
   const member = await Member.findOne({ clerkUserId })
     .select("_id organizationMemberships")
@@ -921,7 +922,7 @@ classroomSchema.statics.validateAdminAccess = async function (
 
   const isEnrollmentAdmin = !!member
     ? !!(await Enrollment.findOne({
-        classroomId,
+        classroomId, organization: organizationId,
         userId: member._id,
         role: "admin",
         isRemoved: false,
@@ -930,19 +931,8 @@ classroomSchema.statics.validateAdminAccess = async function (
         .lean())
     : false;
 
-  const isOrgAdmin =
-    !!member &&
-    Array.isArray(member.organizationMemberships) &&
-    member.organizationMemberships.some((m) => {
-      if (!m || !m.organizationId) return false;
-      return (
-        m.organizationId.toString() === organizationId.toString() &&
-        m.role === "org:admin"
-      );
-    });
-
-  if (!isOwner && !isEnrollmentAdmin && !isOrgAdmin) {
-    throw new Error("Insufficient permissions: Admin access required");
+  if (!isOwner && !isEnrollmentAdmin) {
+    throw Object.assign(new Error("Insufficient permissions: Admin access required"),{statusCode:403});
   }
 
   return classDoc;
@@ -983,7 +973,7 @@ classroomSchema.statics.validateStudentAccess = async function (
     classroomId,
     member._id
   );
-  if (!enrollment) {
+  if (enrollment?.role !== "member") {
     throw new Error("Not enrolled in this class");
   }
 
@@ -1175,24 +1165,27 @@ classroomSchema.statics.adminRestoreTemplateForClassroom = async function (
   let template = null;
   if (templateId) {
     template = await ClassroomTemplate.findOne({
+      ...ClassroomTemplate.visibleTo(clerkUserId),
       _id: templateId,
       organization: organizationId,
       isActive: true,
     });
   } else {
     template = await ClassroomTemplate.findOne({
+      ...ClassroomTemplate.visibleTo(clerkUserId),
       organization: organizationId,
       key,
       isActive: true,
     });
   }
 
-  if (!template && key === ClassroomTemplate.GLOBAL_DEFAULT_KEY) {
+  if (!templateId && !template && key === ClassroomTemplate.GLOBAL_DEFAULT_KEY) {
     await ClassroomTemplate.copyGlobalToOrganization(
       organizationId,
       clerkUserId
     );
     template = await ClassroomTemplate.findOne({
+      ...ClassroomTemplate.visibleTo(clerkUserId),
       organization: organizationId,
       key,
       isActive: true,
@@ -1442,15 +1435,7 @@ classroomSchema.statics.deleteClassroom = async function (
   stats.enrollmentsDeleted = enrollmentsResult.deletedCount || 0;
 
   // 12. Finally, delete the classroom itself
-  await this.db.transaction(async (session) => {
-    const deleted = await this.findOneAndDelete(
-      { _id: classroomId, organization: organizationId },
-      { session },
-    );
-    if (deleted?.allocationManaged && !deleted.firstChallengeOpenedAt) {
-      await Allowance.change(organizationId, "release", deleted.updatedBy, session);
-    }
-  });
+  await this.deleteOne({ _id: classroomId, organization: organizationId });
 
   require("../grading/grading.cleanup").afterDeletion({
     organization: organizationId,
@@ -1459,39 +1444,6 @@ classroomSchema.statics.deleteClassroom = async function (
   stats.classroomDeleted = true;
 
   return stats;
-};
-
-const { makeLicensingError } = require("../licensing/licensing.errors");
-
-classroomSchema.statics.canCreateClassroom = function ({ organization }) {
-  return Allowance.capacity(organization._id);
-};
-
-classroomSchema.methods.saveWithReservation = async function () {
-  await Allowance.initialize(this.organization, this.createdBy);
-  this.allocationManaged = true;
-  await this.constructor.db.transaction(async (session) => {
-    await Allowance.change(this.organization, "reserve", this.createdBy, session);
-    await this.save({ session });
-  });
-};
-
-/**
- * Require that the organization can create another classroom; throws if not.
- */
-classroomSchema.statics.requireCanCreateClassroom = async function ({
-  organization,
-}) {
-  const decision = await this.canCreateClassroom({ organization });
-  if (!decision.allowed) {
-    throw makeLicensingError(
-      "No classrooms available. Contact SCALE to add classrooms.",
-      402,
-      "CLASSROOM_LIMIT_REACHED",
-      decision,
-    );
-  }
-  return decision;
 };
 
 /**

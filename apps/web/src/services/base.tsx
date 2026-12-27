@@ -3,14 +3,18 @@ import type { IOrganization } from "../types/organization";
 
 // ClerkTokenHandler for Clerk authentication
 class ClerkTokenHandler {
-  private tokenGetter: ((options?: { skipCache?: boolean }) => Promise<string | null>) | null = null;
+  private tokenGetter:
+    | ((options?: { skipCache?: boolean }) => Promise<string | null>)
+    | null = null;
 
   // ---------------------------------------------------------------------------
   // Token handling
   // ---------------------------------------------------------------------------
 
   // Set the token getter function (called from ClerkAuthProvider)
-  setTokenGetter(getter: (options?: { skipCache?: boolean }) => Promise<string | null>) {
+  setTokenGetter(
+    getter: (options?: { skipCache?: boolean }) => Promise<string | null>,
+  ) {
     this.tokenGetter = getter;
   }
 
@@ -20,9 +24,17 @@ class ClerkTokenHandler {
     if (this.tokenGetter) return this.tokenGetter(options);
 
     if (typeof window === "undefined") return null;
-    const clerk = (window as Window & {
-      Clerk?: { session?: { getToken: (options?: { skipCache?: boolean }) => Promise<string | null> } };
-    }).Clerk;
+    const clerk = (
+      window as Window & {
+        Clerk?: {
+          session?: {
+            getToken: (options?: {
+              skipCache?: boolean;
+            }) => Promise<string | null>;
+          };
+        };
+      }
+    ).Clerk;
     return clerk?.session ? clerk.session.getToken(options) : null;
   }
 
@@ -53,12 +65,34 @@ class ClerkTokenHandler {
   // Headers (Organization context)
   // ---------------------------------------------------------------------------
 
-  async getHeaders(options?: { skipCache?: boolean; signal?: AbortSignal }): Promise<Record<string, string>> {
+  async getHeaders(options?: {
+    skipCache?: boolean;
+    signal?: AbortSignal;
+  }): Promise<Record<string, string>> {
     options?.signal?.throwIfAborted();
-    const token = await abortable(this.getToken({ skipCache: options?.skipCache }), options?.signal);
+    const token = await abortable(
+      this.getToken({ skipCache: options?.skipCache }),
+      options?.signal,
+    );
     options?.signal?.throwIfAborted();
 
     const currentOrganization = this.getCurrentOrganization();
+    const context: Record<string, string> = {};
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location?.search);
+      const path = window.location?.pathname;
+      const school = window.sessionStorage?.getItem("scaleSchool");
+      const room = window.sessionStorage?.getItem("scaleRoom");
+      if (school && path !== "/platform" && !params.has("orgId")) {
+        context["X-Platform-Organization"] = school;
+        if (room) context["X-Platform-Classroom"] = room;
+      }
+      if (path === "/settings") {
+        if (params.get("pool")) context["X-Billing-Mode"] = params.get("pool")!;
+        if (school && params.get("teacher"))
+          context["X-Billing-Teacher"] = params.get("teacher")!;
+      }
+    }
 
     interface OrganizationWithRole extends IOrganization {
       role?: string;
@@ -71,6 +105,7 @@ class ClerkTokenHandler {
       "Content-Type": "application/json",
       "ngrok-skip-browser-warning": "true",
 
+      ...context,
       // Organization context
       ...(currentOrganization?.id && {
         "X-Organization": currentOrganization.id,

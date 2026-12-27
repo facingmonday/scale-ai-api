@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext";
 import { useGlobalContext } from "../../../context/GlobalContext";
 import classroomService from "../../../services/classroom";
-import { Allowance } from "@/components/ClassroomStatus";
 import ClassroomCard from "../../../components/ClassroomCard";
 import type { ClassroomWithVirtuals } from "../../../types/classroom";
 import BasicLayout from "../../../components/Layouts/BasicLayout";
@@ -11,20 +10,14 @@ import enrollmentService from "../../../services/enrollment";
 import LoadingOverlay from "../../../components/LoadingOverlay";
 
 const Classrooms = () => {
-  const { billing, setNewActiveClassroom, activeClassroom, isLoading, organization } =
+  const { setNewActiveClassroom, activeClassroom, isLoading } =
     useAuth();
   const navigate = useNavigate();
   const globalContext = useGlobalContext();
   const [classrooms, setClassrooms] = useState<ClassroomWithVirtuals[]>([]);
-  const [orgClassrooms, setOrgClassrooms] = useState<ClassroomWithVirtuals[]>(
-    [],
-  );
   const [isFetchingClassrooms, setIsFetchingClassrooms] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [joiningClassroomId, setJoiningClassroomId] = useState<string | null>(
-    null,
-  );
   const [editingClassroom, setEditingClassroom] =
     useState<ClassroomWithVirtuals | null>(null);
   const [editClassroomName, setEditClassroomName] = useState("");
@@ -51,23 +44,6 @@ const Classrooms = () => {
       const enrolledClassrooms = myClassesData.data;
       setClassrooms(enrolledClassrooms);
 
-      // Fetch all organization classrooms
-      const orgClassroomsData = await classroomService.getAll();
-      const allOrgClassrooms = orgClassroomsData.data || orgClassroomsData;
-
-      // Filter out classrooms the user is already enrolled in
-      const enrolledIds = enrolledClassrooms.map(
-        (c: ClassroomWithVirtuals) =>
-          c._id || (c as ClassroomWithVirtuals & { id?: string }).id,
-      );
-      const availableClassrooms = allOrgClassrooms.filter(
-        (c: ClassroomWithVirtuals) => {
-          const classroomId =
-            c._id || (c as ClassroomWithVirtuals & { id?: string }).id;
-          return !enrolledIds.includes(classroomId);
-        },
-      );
-      setOrgClassrooms(availableClassrooms);
     } catch (err) {
       console.error("Failed to fetch classrooms:", err);
       const errorMessage =
@@ -163,37 +139,6 @@ const Classrooms = () => {
     }
   };
 
-  const handleJoinClassroom = async (classroom: ClassroomWithVirtuals) => {
-    const classroomId =
-      classroom._id ||
-      (classroom as ClassroomWithVirtuals & { id?: string }).id;
-    if (!classroomId) return;
-
-    setJoiningClassroomId(classroomId);
-    try {
-      globalContext?.setIsLoading(true);
-
-      // Join the classroom (enrolls as member)
-      await enrollmentService.joinClass(classroomId);
-
-      // Set as active classroom
-      await setNewActiveClassroom(classroom);
-
-      globalContext?.setIsLoading(false);
-      // Will automatically navigate to dashboard
-    } catch (err) {
-      console.error("Failed to join classroom:", err);
-      const errorMessage =
-        err && typeof err === "object" && "response" in err
-          ? (err as { response?: { data?: { message?: string } } }).response
-              ?.data?.message
-          : undefined;
-      setError(errorMessage || "Failed to join classroom. Please try again.");
-      globalContext?.setIsLoading(false);
-      setJoiningClassroomId(null);
-    }
-  };
-
   if (error && classrooms.length === 0) {
     return (
       <BasicLayout>
@@ -221,7 +166,6 @@ const Classrooms = () => {
             <h1 className="heading-xl">My Classes ({classrooms.length})</h1>
             <div className="flex gap-3">
               <button
-                disabled={billing?.classroomCapacity?.allowed === false}
                 onClick={() => navigate("/classrooms/new")}
                 className="btn-blue text-white"
               >
@@ -230,7 +174,6 @@ const Classrooms = () => {
             </div>
           </div>
 
-          <Allowance capacity={billing?.classroomCapacity}/>
           {/* Empty State */}
           {classrooms.length === 0 ? (
             <div className="card text-center py-12">
@@ -239,7 +182,6 @@ const Classrooms = () => {
                 Get started by creating your first classroom
               </p>
               <button
-                disabled={billing?.classroomCapacity?.allowed === false}
                 onClick={() => navigate("/classrooms/new")}
                 className="btn-teal"
               >
@@ -261,31 +203,6 @@ const Classrooms = () => {
                   />
                 );
               })}
-            </div>
-          )}
-
-          {/* Organization Classrooms Section */}
-          {orgClassrooms.length > 0 && (
-            <div className="mt-12">
-              <h2 className="heading-xl mb-6">
-                {organization?.name || "Organization"}'s Class List
-              </h2>
-              <div className="classroom-card-grid">
-                {orgClassrooms.map((classroom) => {
-                  const classroomId =
-                    classroom._id ||
-                    (classroom as ClassroomWithVirtuals & { id?: string }).id;
-                  return (
-                    <ClassroomCard
-                      key={classroomId}
-                      classroom={classroom}
-                      showJoinButton={true}
-                      onJoinClick={() => handleJoinClassroom(classroom)}
-                      isJoining={joiningClassroomId === classroomId}
-                    />
-                  );
-                })}
-              </div>
             </div>
           )}
 

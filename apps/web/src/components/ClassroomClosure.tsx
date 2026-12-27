@@ -109,8 +109,7 @@ export default function ClassroomClosure({ id }: { id: string }) {
         </header>
         <p className="text-sm text-text-muted">
           Closing stops new submissions and enrollment. You can finish grading
-          and release results. Seats stay assigned and the classroom allowance
-          stays the same.
+          and release results. Seats stay assigned to enrolled students.
         </p>
         <fieldset className="space-y-4" disabled={busy || !!confirmation}>
           <legend className="font-semibold mb-2">

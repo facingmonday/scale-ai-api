@@ -53,6 +53,8 @@ function createExecutor({
       classroomId: run.classroomId,
       userId: run.userId,
     };
+    // Non-enumerable so conversation filters retain only their identity keys.
+    if (run.platformActor) Object.defineProperty(scope,"platformActor",{value:run.platformActor});
     const tools = dependencies.tools || createTools(scope);
     const authorize = dependencies.authorize || assertAccess;
     const owned = { _id: run._id, leaseToken, active: true };

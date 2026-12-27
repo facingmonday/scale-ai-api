@@ -679,6 +679,7 @@ submissionSchema.statics.getMissingSubmissions = async function (
 
   // Filter to only include members with org:member role in this organization
   const filteredEnrollments = enrollments.filter((enrollment) => {
+    if (enrollment.role !== "member") return false;
     const member = enrollment.userId;
     if (!member || !member.organizationMemberships) {
       return false;

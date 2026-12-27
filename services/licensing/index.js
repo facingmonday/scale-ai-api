@@ -38,7 +38,7 @@ router.get("/plans", requireAuth(), controller.getPlans);
  *       200:
  *         description: Summary stats object.
  */
-router.get("/summary", requireAuth(), controller.getSummary);
+router.get("/summary", requireAuth(),controller.poolContext, controller.getSummary);
 
 /**
  * @openapi
@@ -72,7 +72,23 @@ router.get(
  * /v1/licensing/student/checkout:
  *   post:
  *     summary: Create student checkout session
- *     description: Initializes a Stripe checkout flow for a student seat.
+ *     description: Creates a checkout for one classroom after checking roster access and existing coverage.
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [classroomId]
+ *             properties:
+ *               classroomId:
+ *                 type: string
+ *               orgId:
+ *                 type: string
+ *                 description: Clerk organization from a classroom invitation.
+ *               studentId:
+ *                 type: string
+ *                 description: Optional roster match before enrollment ends. Email reservations still require the matching account email.
  *     tags:
  *       - Licensing
  *     security:
@@ -80,6 +96,8 @@ router.get(
  *     responses:
  *       200:
  *         description: Session URL metadata.
+ *       409:
+ *         description: A class pass or prepaid seat is available. Retry joining without checkout.
  */
 router.post(
   "/student/checkout",
@@ -92,7 +110,7 @@ router.post(
  * /v1/licensing/org/checkout:
  *   post:
  *     summary: Create org seat checkout session
- *     description: Initializes a Stripe checkout flow for org admin seat purchase.
+ *     description: Purchase shared or professor seats as an approved teacher or authorized platform administrator.
  *     tags:
  *       - Licensing
  *     security:
@@ -105,7 +123,7 @@ router.post(
   "/org/checkout",
   requireAuth(),
   checkRole("org:admin"),
-  controller.createOrgCheckout,
+  controller.poolContext,controller.createOrgCheckout,
 );
 
 /**
@@ -126,7 +144,7 @@ router.get(
   "/seat-pools",
   requireAuth(),
   checkRole("org:admin"),
-  controller.getSeatPools,
+  controller.poolContext,controller.getSeatPools,
 );
 
 /**
@@ -299,21 +317,21 @@ router.get(
   "/seat-reservations",
   requireAuth(),
   checkRole("org:admin"),
-  controller.getSeatReservations,
+  controller.poolContext,controller.getSeatReservations,
 );
 
 router.post(
   "/seat-reservations",
   requireAuth(),
   checkRole("org:admin"),
-  controller.createSeatReservation,
+  controller.poolContext,controller.createSeatReservation,
 );
 
 router.delete(
   "/seat-reservations/:id",
   requireAuth(),
   checkRole("org:admin"),
-  controller.revokeSeatReservation,
+  controller.poolContext,controller.revokeSeatReservation,
 );
 
 router.post(

@@ -74,14 +74,14 @@ async function seed() {
         _id: scope.userId,
         firstName: "Teacher",
         organizationMemberships: [
-          { organizationId: scope.organization, role: "org:admin" },
+          { organizationId: scope.organization, role: "org:member",teacher:true },
         ],
       },
       {
         _id: otherTeacher,
         firstName: "Colleague",
         organizationMemberships: [
-          { organizationId: scope.organization, role: "org:admin" },
+          { organizationId: scope.organization, role: "org:member",teacher:true },
         ],
       },
       ...students.map((_id, i) => ({

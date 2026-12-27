@@ -23,7 +23,7 @@ const RosterSeat = require("../licensing/rosterSeat.model");
 const Profile = require("../profile/profile.model");
 
 test("enrollment ensureJoin", async (t) => {
-  await setupTestDb();
+  await setupTestDb({ replicaSet: true });
   t.after(async () => {
     await teardownTestDb();
   });
