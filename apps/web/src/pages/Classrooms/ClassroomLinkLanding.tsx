@@ -21,7 +21,9 @@ export default function ClassroomLinkLanding() {
     const run = async () => {
       try {
         await authService.setActiveClassroom(id);
-        await refetchMe();
+        const refreshed = await refetchMe();
+        if (String(refreshed?.activeClassroom?._id) !== id)
+          throw new Error("Unable to confirm active classroom");
         window.location.replace("/");
       } catch (e) {
         console.error("Failed to activate classroom:", e);

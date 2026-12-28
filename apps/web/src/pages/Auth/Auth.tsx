@@ -127,9 +127,25 @@ export default function Auth() {
             return;
           }
           if (checkout.status !== "completed") return;
+          if (checkout.enrollmentState !== "enrolled" || !checkout.orgId || !checkout.classroomId) {
+            window.clearInterval(pollTimer);
+            setIsJoiningAfterCheckout(false);
+            setJoinErrorCode("PASS_HELD");
+            setJoinError("Payment received. Your pass is saved for this class. Contact your teacher about access. Do not pay again.");
+            return;
+          }
+          // Select only the verified purchase destination, never the return URL's IDs.
+          await clerk.user?.reload();
+          await clerk.setActive({ organization: checkout.orgId });
+          window.clearInterval(pollTimer);
+          navigate("/classrooms/" + checkout.classroomId, { replace: true });
+          return;
         }
 
-        await attemptJoin();
+        window.clearInterval(pollTimer);
+        setIsJoiningAfterCheckout(false);
+        setJoinErrorCode("MISSING_CHECKOUT");
+        setJoinError("Unable to confirm checkout. Check your classrooms before retrying.");
       } catch (error) {
         const code = (error as { response?: { data?: { code?: string } } }).response?.data
           ?.code;

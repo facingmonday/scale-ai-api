@@ -138,6 +138,8 @@ async function createStudentSeatCheckoutSession({
   member,
   classroom,
   rosterSeatId,
+  checkoutStartedAt,
+  idempotencyKey,
   customerEmail,
 }) {
   const stripe = getStripeClient();
@@ -170,12 +172,12 @@ async function createStudentSeatCheckoutSession({
       purchaserUserId: String(member._id),
       classroomId: String(classroom._id),
       ...(rosterSeatId && { rosterSeatId: String(rosterSeatId) }),
-      checkoutStartedAt: new Date().toISOString(),
+      checkoutStartedAt: checkoutStartedAt || new Date().toISOString(),
       quantity: "1",
       planKey: PLAN_KEYS.STUDENT_CLASS_PASS,
     },
     customer_email: customerEmail || member.email || undefined,
-  });
+  }, idempotencyKey ? {idempotencyKey} : undefined);
 
   return session;
 }

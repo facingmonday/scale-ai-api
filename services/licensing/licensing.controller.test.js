@@ -68,6 +68,9 @@ function clearStripeConfiguration(t) {
 }
 
 function configureStripe(t) {
+  const records=require("./stripeCheckoutRecord.model");
+  t.mock.method(records,"init",async()=>{});
+  t.mock.method(records,"findOneAndUpdate",async (_query,update)=>update.$setOnInsert || update.$set);
   const originalSecretKey = process.env.STRIPE_SECRET_KEY;
   const originalPriceId = process.env.STRIPE_SEAT_PRICE_ID;
   process.env.STRIPE_SECRET_KEY = "sk_test_controller";

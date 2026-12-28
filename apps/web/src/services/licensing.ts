@@ -148,6 +148,9 @@ async function getOrgCheckoutStatus(sessionId: string): Promise<CheckoutStatus> 
 }
 
 async function getStudentCheckoutStatus(sessionId: string): Promise<{
+  orgId?: string;
+  classroomId?: string;
+  enrollmentState?: "enrolled" | "held";
   status: CheckoutStatus;
   paymentStatus: string;
   processedAt?: string | null;

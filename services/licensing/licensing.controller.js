@@ -8,13 +8,9 @@ const Enrollment = require("../enrollment/enrollment.model");
 const Member = require("../members/member.model");
 const {
   createOrgSeatCheckoutSession,
-  createStudentSeatCheckoutSession,
   getStripeClient,
 } = require("../stripe/stripe.service");
 const { isStripeConfigured } = require("../stripe/stripe.config");
-const {
-  processCheckoutSessionCompleted,
-} = require("../stripe/stripe.webhook.service");
 const StripeCheckoutRecord = require("./stripeCheckoutRecord.model");
 const { PLAN_CATALOG, PLAN_KEYS } = require("./planCatalog");
 const rosterReview = require("./rosterReview");
@@ -325,7 +321,7 @@ exports.createStudentCheckout = async function createStudentCheckout(
           "You have access to a seat. Join the classroom again without paying.",
       });
     }
-    const session = await createStudentSeatCheckoutSession({
+    const session = await require("./paidEnrollment").begin({
       organization,
       member: req.user,
       classroom,
@@ -477,35 +473,24 @@ exports.getStudentCheckoutStatus = async function getStudentCheckoutStatus(
       type: "student_seat",
     });
 
-    if (record?.status !== "completed") {
-      // Stripe normally invokes this through the webhook endpoint. Replaying the
-      // same idempotent handler here recovers a delayed or failed delivery.
-      // A delayed browser return cannot establish when payment completed.
-      // Wait for the signed event if using the current time could reject it.
-      const room = await Classroom.findOne({
-        _id: metadata.classroomId,
-        organization: metadata.organizationId,
-      });
-      if (
-        room?.enrollmentEndsAt &&
-        Date.now() >
-          +room.enrollmentEndsAt + require("./enrollmentWindow").graceMs
-      ) {
-        return res.json({
-          success: true,
-          data: { status: "pending", paymentStatus: session.payment_status },
-        });
-      }
-      const result = await processCheckoutSessionCompleted(session);
-      record = result.record;
+    const paid=require("./paidEnrollment");
+    if(record?.status!=="completed") record=await paid.reconcile(session);
+    if(record?.enrollmentState==="pending")record=await paid.finalize(record._id);
+    if(!record || record.status!=="completed" || record.enrollmentState==="pending"){
+      return res.json({success:true,data:{status:"pending",paymentStatus:"paid"}});
     }
-
+    const room=await Classroom.findOne({_id:metadata.classroomId,organization:metadata.organizationId});
+    const school=await Organization.findOne({_id:metadata.organizationId,...Organization.workspaceFilter()});
+    const enrolled=room && school && await Enrollment.exists({
+      organization:school._id,userId:req.user._id,classroomId:room._id,role:"member",isRemoved:false
+    });
+    const available=enrolled && !require("../classroom/lifecycle").hidden(room) && room.isActive;
     return res.json({
-      success: true,
-      data: {
-        status: "completed",
-        paymentStatus: session.payment_status,
-        processedAt: record?.processedAt || null,
+      success:true,
+      data:{
+        status:"completed",paymentStatus:"paid",processedAt:record.processedAt,
+        enrollmentState:available?"enrolled":"held",
+        ...(available && {classroomId:String(room._id),orgId:school.clerkOrganizationId}),
       },
     });
   } catch (error) {

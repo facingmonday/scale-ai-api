@@ -18,7 +18,11 @@ function verifyWebhookSignature(rawBody, signature) {
 async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
   const sessionId = session.id;
   const metadata = session.metadata || {};
-  if (process.env.SCALE_WORKSPACE_ID && metadata.scaleWorkspace !== process.env.SCALE_WORKSPACE_ID) return {ignored:true};
+  if (
+    process.env.SCALE_WORKSPACE_ID &&
+    metadata.scaleWorkspace !== process.env.SCALE_WORKSPACE_ID
+  )
+    return { ignored: true };
   const type = metadata.type;
   const organizationId = metadata.organizationId;
   const purchaserUserId = metadata.purchaserUserId;
@@ -40,7 +44,10 @@ async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
   if (
     existing &&
     (String(existing.organization) !== String(organizationId) ||
-      existing.type !== type)
+      existing.type !== type ||
+      (type === "student_seat" &&
+        (String(existing.purchaserUserId) !== String(purchaserUserId) ||
+          String(existing.classroomId) !== String(classroomId))))
   ) {
     throw new Error(
       "Stripe checkout session conflicts with its recorded organization or type",
@@ -119,7 +126,7 @@ async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
     const creditResult = await addSeats({
       organizationId,
       quantity,
-      teacherId:metadata.teacherId || null,
+      teacherId: metadata.teacherId || null,
       source: "stripe",
       referenceId: sessionId,
       actor: "stripe_webhook",
@@ -177,7 +184,24 @@ async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
       organization: organizationId,
       userId: purchaserUserId,
     };
-    const status = eligible && !existingClaim ? "active" : "held";
+    const rosterRequired =
+      classroom.allowAnonymousJoin === false ||
+      classroom.joinPolicy === "roster_only";
+    const match = metadata.rosterSeatId
+      ? await require("../licensing/rosterSeat.model").exists({
+          _id: metadata.rosterSeatId,
+          organization: organizationId,
+          classroomId,
+          $or: [
+            { status: "reserved" },
+            { status: "claimed", claimedBy: purchaserUserId },
+          ],
+        })
+      : !rosterRequired;
+    const status =
+      eligible && !existingClaim && match && classroom.joinPolicy !== "closed"
+        ? "active"
+        : "held";
     let claim;
     try {
       claim = await SeatClaim.findOneAndUpdate(
@@ -198,6 +222,24 @@ async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
       if (error.code !== 11000) throw error;
       // A different payment may have claimed the same classroom first.
       claim = await SeatClaim.findOne(claimScope);
+      if (!claim && status === "active") {
+        // Two distinct sessions settled concurrently. Keep the second receipt
+        // and pass but never create a second active seat.
+        claim = await SeatClaim.findOneAndUpdate(
+          claimScope,
+          {
+            $setOnInsert: {
+              classroomId,
+              source: "stripe_student",
+              status: "held",
+              metadata: receipt,
+              createdBy: "stripe_webhook",
+              updatedBy: "stripe_webhook",
+            },
+          },
+          { upsert: true, new: true },
+        );
+      }
       if (!claim) throw error;
     }
     // Only the server-selected roster row travels through checkout. A
@@ -230,6 +272,9 @@ async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
       if (rosterSeat) {
         claim.rosterSeatId = rosterSeat._id;
         await claim.save();
+      } else {
+        claim.status = "held";
+        await claim.save();
       }
     }
     result = { claim, held: claim.status === "held" };
@@ -237,17 +282,29 @@ async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
     throw new Error(`Unknown Stripe checkout type: ${type}`);
   }
 
-  record = await StripeCheckoutRecord.findByIdAndUpdate(
-    processingRecord._id,
+  record = await StripeCheckoutRecord.findOneAndUpdate(
+    { _id: processingRecord._id, status: "processing" },
     {
       $set: {
         status: "completed",
+        ...(type === "student_seat" && {
+          enrollmentState: result.held ? "held" : "pending",
+          nextCheckAt: result.held ? null : new Date(),
+          "metadata.paymentStatus": "paid",
+          "metadata.paidAt": paidAt,
+        }),
         processedAt: new Date(),
         updatedBy: "stripe_webhook",
       },
+      $unset: { purchaseKey: 1 },
     },
     { new: true },
   );
+  if (!record)
+    return {
+      duplicate: true,
+      record: await StripeCheckoutRecord.findById(processingRecord._id),
+    };
 
   return { duplicate: false, type, record, ...result };
 }
@@ -266,6 +323,25 @@ async function recordPaymentFailure(session, at) {
   )
     return { ignored: true };
   await StripeCheckoutRecord.init();
+  const pending = await StripeCheckoutRecord.updateOne(
+    {
+      stripeSessionId: session.id,
+      organization: organizationId,
+      type,
+      purchaserUserId,
+      status: "pending",
+    },
+    {
+      $set: {
+        status: "failed",
+        processedAt: at,
+        "metadata.paymentStatus": "unpaid",
+        updatedBy: "stripe_webhook",
+      },
+      $unset: { purchaseKey: 1, nextCheckAt: 1 },
+    },
+  );
+  if (pending.matchedCount) return { received: true };
   await StripeCheckoutRecord.updateOne(
     { stripeSessionId: session.id },
     {
@@ -290,7 +366,12 @@ async function recordPaymentFailure(session, at) {
 }
 
 async function handleStripeWebhookEvent(event) {
-  if (process.env.SCALE_WORKSPACE_ID && event.data?.object?.metadata?.scaleWorkspace !== process.env.SCALE_WORKSPACE_ID) return {ignored:true};
+  if (
+    process.env.SCALE_WORKSPACE_ID &&
+    event.data?.object?.metadata?.scaleWorkspace !==
+      process.env.SCALE_WORKSPACE_ID
+  )
+    return { ignored: true };
   switch (event.type) {
     case "checkout.session.async_payment_failed":
       return recordPaymentFailure(

@@ -10,12 +10,11 @@ export default function ClassroomSwitcher() {
   const [isOpen, setIsOpen] = useState(false);
   const [classrooms, setClassrooms] = useState<ClassroomWithVirtuals[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const hasFetchedRef = useRef(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Fetch classrooms when dropdown opens
   useEffect(() => {
-    if (isOpen && !hasFetchedRef.current) {
+    if (isOpen) {
       fetchClassrooms();
     }
   }, [isOpen]);
@@ -44,7 +43,6 @@ export default function ClassroomSwitcher() {
     try {
       const data = await enrollmentService.getMyClasses();
       setClassrooms(data.data || []);
-      hasFetchedRef.current = true;
     } catch (err) {
       console.error("Failed to fetch classrooms:", err);
     } finally {

@@ -35,6 +35,15 @@ const stripeCheckoutRecordSchema = new mongoose.Schema({
     index: true,
   },
   processedAt: Date,
+  // A paid receipt and a usable classroom are separate milestones.
+  enrollmentState: {
+    type: String,
+    enum: ["waiting", "pending", "enrolled", "held", "blocked"],
+  },
+  enrollmentLease: String,
+  enrollmentAttempts: { type: Number, default: 0 },
+  nextCheckAt: Date,
+  purchaseKey: String,
   metadata: {
     type: mongoose.Schema.Types.Mixed,
     default: {},
@@ -43,9 +52,15 @@ const stripeCheckoutRecordSchema = new mongoose.Schema({
 
 stripeCheckoutRecordSchema.index({ organization: 1, status: 1, type: 1 });
 
+stripeCheckoutRecordSchema.index(
+  { purchaseKey: 1 },
+  { unique: true, sparse: true },
+);
+stripeCheckoutRecordSchema.index({ type: 1, nextCheckAt: 1 });
+
 const StripeCheckoutRecord = mongoose.model(
   "StripeCheckoutRecord",
-  stripeCheckoutRecordSchema
+  stripeCheckoutRecordSchema,
 );
 
 module.exports = StripeCheckoutRecord;
