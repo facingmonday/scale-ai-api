@@ -98,7 +98,29 @@ const mocked = {
           },
         ],
       };
-    if (path === "/platform/organizations") return [campus];
+    if (path === "/platform/organizations")
+      return [
+        {
+          ...campus,
+          teachers: 2,
+          teacherIds: ["a", "b"],
+          rooms: 2,
+          students: 3,
+          seats: 4,
+          used: 0,
+        },
+        {
+          ...campus,
+          _id: "other",
+          name: "South College",
+          teachers: 1,
+          teacherIds: ["a"],
+          rooms: 1,
+          students: 2,
+          seats: 3,
+          used: 0,
+        },
+      ];
     if (path === "/platform/organizations/campus") return details;
     if (path === "/admin/class/room/teachers")
       return { teachers: details.teachers, ownerId: "a", assigned: ["a"] };
@@ -206,6 +228,57 @@ const click = (name) => fireEvent.click(button(name));
 const set = (label, value) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const mutations = () => calls.filter((c) => c.method !== "GET");
+test("dashboard counts each teacher once across schools and still sums classrooms", async () => {
+  window.history.replaceState(null, "", "/platform");
+  render(h(Platform));
+  await screen.findByText("School directory");
+  assert.equal(
+    screen.getByText("Teachers").nextElementSibling.textContent,
+    "2",
+  );
+  assert.equal(
+    screen.getByText("Classrooms").nextElementSibling.textContent,
+    "3",
+  );
+});
+
+test("cross-school invitations exclude existing memberships by ID even when filtered", async (t) => {
+  directory[1].teachers.push({
+    ...ada,
+    name: "Alias",
+    email: "alias@example.test",
+    suspended: true,
+  });
+  t.after(() => directory[1].teachers.pop());
+  await openDirectory();
+  set("Filter by institution", "campus");
+  click("Manage a@example.test at North College");
+  click("Invite to another institution");
+  assert.deepEqual(
+    Array.from(screen.getByLabelText("Institution").options, (o) => o.value),
+    ["", "new"],
+  );
+});
+
+test("typing an existing or pending email clears an ineligible preselection", async () => {
+  await openDirectory();
+  set("Filter by institution", "campus");
+  click("Invite teacher");
+  const select = screen.getByLabelText("Institution");
+  assert.equal(select.value, "campus");
+  set("Teacher email", "A@EXAMPLE.TEST");
+  assert.equal(select.value, "");
+  assert.deepEqual(
+    Array.from(select.options, (o) => o.value),
+    ["", "other", "new"],
+  );
+  set("Teacher email", "waiting@example.test");
+  assert.equal(select.options.length, 3);
+  set("Teacher email", "new@example.test");
+  assert.equal(select.options.length, 4);
+  assert.equal(mutations().length, 0);
+});
+
 test("a new institution can be created and invited to without leaving Teacher Management", async () => {
   await openDirectory();
   assert.deepEqual(

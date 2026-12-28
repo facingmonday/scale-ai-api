@@ -169,6 +169,11 @@ test("Teacher Management uses live school memberships and audited, scoped balanc
       await api.get(list).set("actor", teacher.clerkUserId).expect(403);
       await api.get(list).set("no-mfa", "yes").expect(403);
       await api.get(root + archived.id + "/credits").expect(404);
+      const summary = (await api.get(root).expect(200)).body.data;
+      assert.deepEqual(
+        summary.map((s) => s.teacherIds),
+        [[teacher.id], [teacher.id]],
+      );
       const response = await api.get(list).expect(200);
       assert.match(response.headers["cache-control"], /no-store/);
       const schools = response.body.data;

@@ -48,7 +48,7 @@ type Action =
   | "Restore access"
   | "Revoke access";
 type DialogState =
-  | { kind: "invite"; email?: string; schoolId?: string; exclude?: string }
+  | { kind: "invite"; email?: string; schoolId?: string; teacherId?: string }
   | { kind: "school"; school?: School }
   | { kind: "manage"; row: Row }
   | { kind: "confirm"; row: Row; action: Action }
@@ -180,6 +180,19 @@ function directoryRows(schools: School[]): Row[] {
       }),
     ),
   ]);
+}
+
+function unavailableSchools(rows: Row[], email: string, teacherId?: string) {
+  const address = email.trim().toLowerCase();
+  return new Set(
+    rows
+      .filter(
+        (row) =>
+          (teacherId && row.teacher?._id === teacherId) ||
+          (address && row.email.trim().toLowerCase() === address),
+      )
+      .map((row) => row.school._id),
+  );
 }
 
 function canGrant(school: School, teacher?: Staff) {
@@ -351,6 +364,9 @@ export default function TeacherManagement({
     if (!dialog || !schools) return;
     if (dialog.kind === "invite" || dialog.kind === "school") {
       const inviting = dialog.kind === "invite";
+      const unavailable = inviting
+        ? unavailableSchools(rows, dialog.email || "", dialog.teacherId)
+        : new Set<string>();
       const existing = inviting ? undefined : dialog.school;
       const creating = inviting ? dialog.schoolId === "new" : !existing;
       return (
@@ -423,7 +439,22 @@ export default function TeacherManagement({
                   maxLength={254}
                   placeholder="teacher@university.edu"
                   className={field + " w-full mt-1"}
-                  defaultValue={dialog.email}
+                  value={dialog.email || ""}
+                  onChange={(event) => {
+                    const email = event.target.value;
+                    const blocked = unavailableSchools(
+                      rows,
+                      email,
+                      dialog.teacherId,
+                    );
+                    setDialog({
+                      ...dialog,
+                      email,
+                      schoolId: blocked.has(dialog.schoolId || "")
+                        ? ""
+                        : dialog.schoolId,
+                    });
+                  }}
                 />
               </label>
               <label className="block text-sm font-medium">
@@ -441,7 +472,7 @@ export default function TeacherManagement({
                     Select an institution
                   </option>
                   {schools
-                    .filter((s) => s._id !== dialog.exclude)
+                    .filter((s) => !unavailable.has(s._id))
                     .map((s) => (
                       <option key={s._id} value={s._id}>
                         {s.name}
@@ -450,6 +481,12 @@ export default function TeacherManagement({
                   <option value="new">+ Create a new institution</option>
                 </select>
               </label>
+              {unavailable.size > 0 && (
+                <p className={small}>
+                  Institutions with an existing membership or pending invitation
+                  are hidden.
+                </p>
+              )}
             </>
           )}
           {(!inviting || creating) && <SchoolFields school={existing} />}
@@ -569,7 +606,7 @@ export default function TeacherManagement({
                     open({
                       kind: "invite",
                       email: row.email,
-                      exclude: school._id,
+                      teacherId: teacher._id,
                     })
                   }
                 >

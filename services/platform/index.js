@@ -60,6 +60,7 @@ router.get(
           rooms,
           students,
           teachers: staff.length,
+          teacherIds: staff.map((teacher) => teacher._id),
           seats: pools.reduce((n, p) => n + p.totalSeats, 0),
           used: pools.reduce((n, p) => n + p.usedSeats, 0),
         };

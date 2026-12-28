@@ -17,6 +17,7 @@ interface School {
   name: string;
   fundingMode: Funding;
   teachers: number;
+  teacherIds: string[];
   rooms: number;
   students: number;
   seats: number;
@@ -353,7 +354,9 @@ export default function Platform() {
                     }
                   </p>
                   <strong className="text-3xl">
-                    {schools.reduce((sum, s) => sum + s[key], 0)}
+                    {key === "teachers"
+                      ? new Set(schools.flatMap((s) => s.teacherIds)).size
+                      : schools.reduce((sum, s) => sum + s[key], 0)}
                   </strong>
                 </div>
               ),
