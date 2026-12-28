@@ -538,11 +538,17 @@ test("shared seat credits", async (t) => {
     async (t) => {
       const org = await createOrganization();
       const checkout = checkoutFor(org);
+      // Let the reservation and processing writes commit. Interrupt only
+      // the final transition after the credit has reached the pool.
+      const update = StripeCheckoutRecord.findOneAndUpdate;
       const complete = t.mock.method(
         StripeCheckoutRecord,
-        "findByIdAndUpdate",
-        async () => {
-          throw new Error("completion write failed");
+        "findOneAndUpdate",
+        function (filter, change, ...options) {
+          if (filter.status === "processing" && change.$set?.status === "completed") {
+            throw new Error("completion write failed");
+          }
+          return update.call(this, filter, change, ...options);
         },
       );
       await assert.rejects(
