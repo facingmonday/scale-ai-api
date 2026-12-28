@@ -57,7 +57,10 @@ stripe trigger checkout.session.completed
 - SCALE checks for an existing pass, a reserved seat and an unreserved seat from the classroom’s balance before asking for payment.
 - Manual enrollment requires an existing pass or prepaid seat. A roster entry or private link alone never pays for enrollment.
 - Without coverage, students pay once through Stripe Checkout. If a seat becomes available, checkout returns 409 SEAT_AVAILABLE so the student can retry joining.
-- Paid webhooks credit the selected balance or a student pass for the purchased classroom.
+- Paid webhooks credit the selected balance or a student pass for the purchased classroom. A pending student receipt binds the account, school, room and verified roster row before Stripe Checkout opens. A repeat request reuses the same open session.
+- Workers finish eligible paid enrollments even after the browser closes. The verified return endpoint can also complete pending work. A held or blocked receipt does not enroll the student. Inspect the checkout record's payment status, enrollment state and next check time separately. Never address a pending payment by charging the student again.
+- If a payment deadline or closure has passed, recovery uses the original Stripe event time. Missing event evidence leaves a pending receipt for investigation. Check outstanding records before the [Stripe event retention window](https://docs.stripe.com/api/events/list) expires. Never estimate settlement time from session creation.
+- Use the [dev checkout and release checks](../../.do/README.md#verify-an-explicit-release) to verify real sandbox payments separately from simulated billing tests.
 
 ## Security
 

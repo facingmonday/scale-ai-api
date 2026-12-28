@@ -156,7 +156,7 @@ function appEnvs(config, values) {
 }
 
 function githubSource(repo, branch) {
-  return { repo, branch, deploy_on_push: true };
+  return { repo, branch, deploy_on_push: branch === "develop" };
 }
 
 function serviceBase(name, repo, branch) {

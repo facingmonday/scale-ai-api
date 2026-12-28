@@ -43,6 +43,8 @@
     "do:validate:prod": "node scripts/deploy-do-app.mjs prod",
     "do:deploy:dev": "node scripts/deploy-do-app.mjs dev --apply",
     "do:deploy:prod": "node scripts/deploy-do-app.mjs prod --apply",
+    "test:sandbox": "node scripts/release/sandbox.cjs",
+    "release:rehearse": "node scripts/deploy-do-app.mjs prod --rehearse",
     "stripe:webhooks": "stripe listen --forward-to http://localhost:1340/v1/webhooks/stripe",
     "clerk:webhooks": "npx --yes clerk webhooks listen --token \"$CLERK_WEBHOOK_RELAY_TOKEN\" --forward-to http://localhost:1340/v1/webhooks/clerk"
   },

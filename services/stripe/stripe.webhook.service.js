@@ -47,7 +47,9 @@ async function processCheckoutSessionCompleted(session, paidAt = new Date()) {
       existing.type !== type ||
       (type === "student_seat" &&
         (String(existing.purchaserUserId) !== String(purchaserUserId) ||
-          String(existing.classroomId) !== String(classroomId))))
+          String(existing.classroomId) !== String(classroomId) ||
+          String(existing.metadata?.rosterSeatId || "") !==
+            String(metadata.rosterSeatId || ""))))
   ) {
     throw new Error(
       "Stripe checkout session conflicts with its recorded organization or type",

@@ -22,6 +22,24 @@ if (!environment || !["dev", "prod"].includes(environment)) {
   process.exit(2);
 }
 
+const rehearse = process.argv.includes("--rehearse");
+if (
+  (rehearse && (apply || environment !== "prod")) ||
+  (schemaOnly && (apply || rehearse))
+) {
+  throw Error("Choose one of validation, rehearsal, or deployment.");
+}
+if (environment === "prod" && (apply || rehearse)) {
+  const { runRelease } = await import("./release/run.mjs");
+  try {
+    await runRelease(root, apply);
+  } catch (err) {
+    console.error("Release failed.", err.message);
+    process.exitCode = 1;
+  }
+  process.exit(process.exitCode ?? 0);
+}
+
 const config = getEnvironmentConfig(environment);
 const envPath = path.join(root, config.envFile);
 if (!fs.existsSync(envPath)) {
@@ -45,13 +63,10 @@ function runDoctl(args, { showStdout = true } = {}) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-runDoctl([
-  "apps",
-  "spec",
-  "validate",
-  ...(schemaOnly ? ["--schema-only"] : []),
-  "-",
-], { showStdout: false });
+runDoctl(
+  ["apps", "spec", "validate", ...(schemaOnly ? ["--schema-only"] : []), "-"],
+  { showStdout: false },
+);
 console.log(`Validated ${config.appName} using ${config.envFile}.`);
 
 if (!apply) {
@@ -59,6 +74,8 @@ if (!apply) {
   process.exit(0);
 }
 
+if (environment !== "dev")
+  throw Error("Production requires the release checks.");
 runDoctl([
   "apps",
   "create",

@@ -137,7 +137,8 @@ function unavailable(room) {
 function forbidden(membership, org) {
   return (
     membership &&
-    (membership.role !== "org:member" ||
+    (membership.teacher ||
+      membership.role !== "org:member" ||
       membership.publicMetadata?.isActive === false ||
       isTeacherMembership(membership, org))
   );
@@ -205,6 +206,8 @@ async function enroll(record) {
     room.allowAnonymousJoin === false ||
     room.joinPolicy === "roster_only"
   )
+    return "blocked";
+  if (forbidden(member.getOrganizationMembership(school), org))
     return "blocked";
   const clerkId = member.clerkUserId;
   const membership = await Member.getOrCreateClerkOrgMembership(org, clerkId);
@@ -310,22 +313,48 @@ async function finalize(id) {
 }
 
 // A session lookup does not establish when a delayed payment settled. Only
-// signed events settle deadline-sensitive cases once their window has passed.
-async function reconcile(session) {
+// Stripe events settle deadline-sensitive cases once their window has passed.
+async function reconcile(session, recoverEvents = false) {
   const meta = session.metadata;
   const room = await Classroom.findOne({
     _id: meta.classroomId,
     organization: meta.organizationId,
   }).select("+closureHistory");
+  if (!room) return;
   if (
-    !room ||
     (room.enrollmentEndsAt &&
       Date.now() > +room.enrollmentEndsAt + windowPolicy.graceMs) ||
     room.closureHistory?.some(
       (period) => +period.reopenedAt >= Date.parse(meta.checkoutStartedAt),
     )
-  )
+  ) {
+    // Only the background worker pages through Stripe. A browser polling its
+    // receipt must not trigger repeated account-wide event scans.
+    if (!recoverEvents || !session.created) return;
+    const types = [
+      "checkout.session.completed",
+      "checkout.session.async_payment_succeeded",
+    ];
+    const events = stripe
+      .getStripeClient()
+      .events.list({ types, created: { gte: session.created }, limit: 100 });
+    for await (const event of events) {
+      const checkout = event.data.object;
+      if (
+        checkout.id === session.id &&
+        checkout.payment_status === "paid" &&
+        event.created &&
+        types.includes(event.type)
+      ) {
+        return (
+          await require("../stripe/stripe.webhook.service").handleStripeWebhookEvent(
+            event,
+          )
+        ).record;
+      }
+    }
     return;
+  }
   return (
     await require("../stripe/stripe.webhook.service").processCheckoutSessionCompleted(
       session,
@@ -365,7 +394,7 @@ async function next() {
     await expire(lease);
     return true;
   }
-  if (session.payment_status === "paid") await reconcile(session);
+  if (session.payment_status === "paid") await reconcile(session, true);
   return true;
 }
 

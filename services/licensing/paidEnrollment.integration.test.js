@@ -274,3 +274,165 @@ test("revoking a roster match before confirmation blocks automatic admission", a
   assert.equal((await user.status(session)).enrollmentState, "held");
   await assert.rejects(user.access(), /Not enrolled/);
 });
+
+test("a returning student sees only their enrolled classrooms in current schools", async (t) => {
+  const first = await classroom();
+  const second = await classroom();
+  const student = await first.buyer();
+  await deliver(settle(await student.start()));
+  await paid.next();
+  const { clerkClient } = require("@clerk/express");
+  const memberships = [first, second].map(({ org }) => ({
+    id: org.id,
+    organization: { id: org.clerkOrganizationId },
+    role: "org:member",
+  }));
+  t.mock.method(
+    Object.getPrototypeOf(clerkClient.users),
+    "getOrganizationMembershipList",
+    async () => ({ data: memberships, totalCount: memberships.length }),
+  );
+  let data;
+  const list = async () => {
+    await require("../organizations/organizations.controller").getAllOrganizations(
+      { user: student.member, clerkUser: { id: student.member.clerkUserId } },
+      {
+        json: (result) => {
+          data = result.data;
+        },
+      },
+      raise,
+    );
+    return data
+      .flatMap((s) => s.classrooms)
+      .map((c) => c.id)
+      .sort();
+  };
+  assert.deepEqual(await list(), [first.room.id]);
+  await Enrollment.create({
+    classroomId: second.room.id,
+    organization: second.org.id,
+    userId: student.member.id,
+    role: "member",
+    createdBy: "teacher",
+    updatedBy: "teacher",
+  });
+  assert.deepEqual(await list(), [first.room.id, second.room.id].sort());
+  memberships[0].publicMetadata = { isActive: false };
+  assert.deepEqual(await list(), [second.room.id]);
+  await Enrollment.updateOne(
+    { classroomId: second.room.id },
+    { $set: { isRemoved: true } },
+  );
+  assert.deepEqual(await list(), []);
+});
+test("a checkout cannot replace a teaching role or restore a suspended membership", async () => {
+  for (const field of [
+    { teacher: true },
+    { publicMetadata: { isActive: false } },
+    { role: "org:admin" },
+  ]) {
+    const { org, buyer } = await classroom();
+    const student = await buyer();
+    const session = await student.start();
+    await Member.updateOne(
+      { _id: student.member.id },
+      {
+        $push: {
+          organizationMemberships: {
+            id: randomUUID(),
+            role: "org:member",
+            organizationId: org.id,
+            createdAt: new Date(),
+            ...field,
+          },
+        },
+      },
+    );
+    await deliver(settle(session));
+    await paid.next();
+    assert.equal((await student.status(session)).enrollmentState, "held");
+    assert.equal(
+      await Enrollment.countDocuments({ userId: student.member.id }),
+      0,
+    );
+    assert.equal(
+      (await Record.findOne({ stripeSessionId: session.id })).enrollmentState,
+      "blocked",
+    );
+  }
+});
+test("a checkout cannot be reassigned to a different purchaser or roster row", async () => {
+  const { buyer } = await classroom("student", "email");
+  const owner = await buyer();
+  const other = await buyer();
+  const session = settle(await owner.start());
+  for (const mismatch of [
+    { purchaserUserId: other.member.id },
+    { rosterSeatId: other.roster.id },
+  ]) {
+    await assert.rejects(
+      deliver({ ...session, metadata: { ...session.metadata, ...mismatch } }),
+      /conflicts/,
+    );
+  }
+  assert.equal(await Seat.countDocuments(), 0);
+  await deliver(session);
+  await paid.next();
+  await owner.access();
+  await assert.rejects(other.access(), /Not enrolled/);
+});
+
+test("an unlisted email or invalid ID cannot buy a roster seat, and ID alone stops at the deadline", async () => {
+  const { room, buyer } = await classroom("student", "id");
+  const user = await buyer();
+  const id = user.req.body.studentId;
+  for (const value of ["", "wrong"]) {
+    user.req.body.studentId = value;
+    await assert.rejects(user.start(), { code: "ROSTER_ONLY" });
+  }
+  user.req.body.studentId = id;
+  await Classroom.updateOne(
+    { _id: room.id },
+    { $set: { enrollmentEndsAt: new Date(Date.now() - 1000) } },
+  );
+  await assert.rejects(user.start(), { code: "ENROLLMENT_ENDED" });
+  assert.equal(sessions.size, 0);
+  assert.equal(await Record.countDocuments(), 0);
+});
+
+test("a missed webhook recovered after grace uses Stripe's payment time, including the boundary", async (t) => {
+  const deadline = Math.floor(Date.now() / 1000) - 3600;
+  const events = [];
+  t.mock.method(service.getStripeClient().events, "list", () => events);
+  t.mock.method(Member.prototype, "getEmailFromClerk", async () => "");
+  for (const seconds of [900, 901]) {
+    const { room, buyer } = await classroom();
+    const student = await buyer();
+    const session = settle(await student.start());
+    session.created = deadline - 30;
+    session.metadata.checkoutStartedAt = new Date(
+      session.created * 1000,
+    ).toISOString();
+    await Classroom.updateOne(
+      { _id: room.id },
+      { $set: { enrollmentEndsAt: new Date(deadline * 1000) } },
+    );
+    events.push({
+      type: "checkout.session.async_payment_succeeded",
+      created: deadline + seconds,
+      data: { object: session },
+    });
+    await Record.updateOne(
+      { stripeSessionId: session.id },
+      { $set: { nextCheckAt: new Date(1) } },
+    );
+    assert.equal((await student.status(session)).status, "pending");
+    await paid.next();
+    await paid.next();
+    assert.equal(
+      (await student.status(session)).enrollmentState,
+      seconds === 900 ? "enrolled" : "held",
+    );
+  }
+});

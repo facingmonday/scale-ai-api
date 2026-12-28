@@ -1,5 +1,5 @@
 # DigitalOcean App Platform spec (partial).
-# Merge static_sites into your existing app spec if API/workers are already defined in the DO console.
+# Reference only. Production must go through the verified release command.
 name: scale-ai
 static_sites:
   - name: web
@@ -10,7 +10,7 @@ static_sites:
     github:
       repo: facingmonday/scale-ai-api
       branch: main
-      deploy_on_push: true
+      deploy_on_push: false
     envs:
       - key: VITE_API_HOST
         scope: BUILD_TIME

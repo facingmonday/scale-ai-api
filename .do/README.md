@@ -3,7 +3,7 @@
 `.do/app-spec.mjs` is the source of truth for the two App Platform apps:
 
 - `scalelxp-dev` follows `develop` and serves the `*-dev.scalelxp.com` domains.
-- `scalelxp-prod` follows `main` and serves the canonical production domains.
+- `scalelxp-prod` serves the canonical production domains. The release command pins the tested application and marketing revisions to separate repository branches with push deployment disabled. Existing hosted settings change only when a production release is applied.
 
 Every paid service and worker uses one `apps-s-1vcpu-0.5gb` container: 512 MB RAM, one shared vCPU, and 50 GB included bandwidth at $5/month. The web component is a free static site. DigitalOcean requires Redis-compatible databases to use production database plans, so development and production each use the smallest one-node managed Valkey cluster to preserve queue isolation.
 
@@ -29,12 +29,17 @@ npm run do:validate:dev
 npm run do:validate:prod
 ```
 
-Create or update after validation:
+Deploy development with `npm run do:deploy:dev`. Normal pushes to develop still update dev.
 
-```sh
-npm run do:deploy:dev
-npm run do:deploy:prod
-```
+## Verify an explicit release
+
+Use a clean checkout of the revision already active on dev. Both repositories must have their intended final changes on develop. Install dependencies with Node 24, run `npx playwright install chromium` and authenticate the GitHub and DigitalOcean CLIs. The sandbox uses dev-only credentials from the ignored `.env.development` and `.env.development.local` files.
+
+- Configure one dedicated Clerk test user with a password, TOTP and private metadata `testRun=scale-sandbox-checkout-admin`. Add only that user's ID to the existing **dev** administrator allowlist. The test operator must never be authorized on production. Keep `SCALE_TEST_ADMIN_ID`, `SCALE_TEST_ADMIN_EMAIL`, `SCALE_TEST_ADMIN_PASSWORD` and `SCALE_TEST_ADMIN_TOTP` in the private local file, readable only by the operator. Rotate both factors after any exposure.
+- Keep dev mail disabled. Use a test Clerk instance, a test Stripe key and seat price, and an enabled dev webhook for completed, asynchronous success and asynchronous failure events. The suite creates new synthetic users, schools, invitations, classes, challenges and test payments. It leaves them in dev with a unique run label for investigation. Never use real student data.
+- `npm run test:sandbox` checks dev only. `npm run release:rehearse` builds the web app, runs all automated checks and a new hosted sandbox matrix, then redeploys dev automatically and verifies component revisions and health. Both commands print the private evidence directory. A diagnostic retry can use `SCALE_SANDBOX_DIR` with its existing progress file. The release command always starts fresh.
+- For an explicitly requested production release, complete the [Spring cutover checklist](../services/platform/README.md) and stage the approved production configuration first. Run `npm run do:deploy:prod` once. It repeats both suites, checks source and configuration for drift, creates unique source branches at the tested commits, then deploys the production spec automatically. It checks all five source revisions, web, API, webhook and marketing health and reports the result. Review `release.json` for the tested and deployed versions. A failed health check requires operator investigation and the matching rollback procedure. Never switch the new code to the archived database.
+- Restrict app updates and repository administration to release operators. Require the `SCALE verified production release` status on the application main branch. The command posts this status after a healthy production rollout. Keep production push deployments disabled on **both** repositories and protect the release refs where supported. Until the hosted configuration has been changed, pushes to either production source can still trigger legacy deployments. Check the live settings during cutover. No dev check authorizes a production release.
 
 Clerk values must be different between the two hosted environment files. Add Stripe live values to `.env.production` and Stripe test values to `.env.development` before enabling checkout or registering the corresponding webhook endpoints.
 
