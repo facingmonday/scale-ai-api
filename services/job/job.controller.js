@@ -487,6 +487,10 @@ exports.publishReplacement = async function (req, res) {
       return res
         .status(409)
         .json({ error: "Published result no longer exists" });
+    await require("../teachingTools/schedule").invalidate({
+      challengeId: replacement.challengeId,
+      organizationId: req.organization._id,
+    });
     replacement.state = "published";
     replacement.publishedAt = new Date();
     replacement.activeKey = undefined;

@@ -67,7 +67,12 @@ function authorizedRequest() {
   };
 }
 
-test("publishing a replacement updates the existing ledger without notifying", async (t) => {
+test("publishing a replacement flags teaching results once without notifying", async (t) => {
+  const invalidate = t.mock.method(
+    require("../teachingTools/schedule"),
+    "invalidate",
+    async () => {},
+  );
   const originals = {
     replacementFindOne: EvaluationReplacement.findOne,
     challengeGet: Challenge.getScenarioById,
@@ -108,6 +113,12 @@ test("publishing a replacement updates the existing ledger without notifying", a
   assert.equal(replacement.lastAction, "replacement_published");
   assert.equal(notifications, 0);
   assert.match(res.body.message, /not been notified/i);
+  await controller.publishReplacement(authorizedRequest(), responseRecorder());
+  assert.equal(invalidate.mock.callCount(), 1);
+  assert.deepEqual(invalidate.mock.calls[0].arguments[0], {
+    challengeId: "challenge-id",
+    organizationId: "organization-id",
+  });
 });
 
 test("replacement notification is a separate idempotent action", async (t) => {
