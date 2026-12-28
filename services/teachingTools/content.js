@@ -136,10 +136,25 @@ async function lesson(concept, challenge) {
 }
 
 async function guide(concept, results) {
+  const baseline = results.rounds === 1;
+  const history = baseline
+    ? "This is the first round and the semester baseline. Discuss differences across businesses in this round only. Do not mention earlier rounds, imply a trend or ask for historical comparisons."
+    : "Connect this round to semester performance. Trend is oldest first. Compare only rounds with compatible observations and flag gaps.";
+  const evidence = baseline
+    ? {
+        ...results,
+        metrics: results.metrics.map(({ label, current }) => ({
+          label,
+          current,
+        })),
+      }
+    : results;
   return write(
     "teaching_discussion",
-    "Write a discussion guide for an instructor. Connect the concept to observed class patterns now and over the semester. Each numeric value is a mean across businesses. Trend is oldest first. Ask for evidence, offer a follow-up and ask how to apply the idea next time. Refer to the supplied metrics by label. Leave figures to the accompanying data table. Do not recalculate, introduce numbers, infer causes, or attribute automated decisions to students. Distinguish small samples and missing data. Limit each field to 45 words.",
-    { concept, results },
+    "Write a discussion guide for an instructor. Connect the concept to observed class patterns. " +
+      history +
+      " Numeric metric values are means across businesses. Ranges show the lowest and highest observations. Ask for evidence, offer a follow-up and ask how to apply the idea next time. Refer to the supplied metrics by label. Leave figures to the accompanying data table. Do not recalculate, introduce numbers, infer causes, or attribute automated decisions to students. Distinguish small samples and missing data. Limit each field to 45 words.",
+    { concept, results: evidence },
     { opening: 600, evidence: 600, followUp: 600, nextDecision: 600 },
   );
 }

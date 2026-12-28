@@ -155,6 +155,13 @@ test("completion produces separate, private native files before feedback and hon
     (r) => r.response_format.json_schema.name === "concept_lesson",
   ).messages[1].content;
   assert.doesNotMatch(lessonInput, /Blueberry|Maple|secret|customTime/);
+  const discussion = requests.find(
+    (r) => r.response_format.json_schema.name === "teaching_discussion",
+  ).messages;
+  assert.match(discussion[0].content, /first round and the semester baseline/);
+  const [metric] = JSON.parse(discussion[1].content).results.metrics;
+  assert.deepEqual(Object.keys(metric).sort(), ["current", "label"]);
+  assert.equal(metric.label, "Delivery time");
   assert.doesNotMatch(JSON.stringify(requests), /secret|Maple Market/);
   const files = await File.find().lean();
   assert.equal(files.length, 3);
@@ -293,6 +300,13 @@ test("semester bounds survive a later round and invalidation marks only results"
   await workNext();
   const run = await Run.findOne().lean();
   assert.equal((await results(run)).metrics[0].semester.value, "4");
+  const discussion = requests.findLast(
+    (r) => r.response_format.json_schema.name === "teaching_discussion",
+  ).messages;
+  assert.doesNotMatch(discussion[0].content, /first round/);
+  const [metric] = JSON.parse(discussion[1].content).results.metrics;
+  assert.equal(metric.semester.value, "4");
+  assert.equal(metric.trend.length, 2);
   await invalidate({ challengeId: prior, organizationId: org });
   assert.equal(await File.countDocuments({ outdated: true }), 2);
   assert.equal(
