@@ -218,8 +218,13 @@ scenarioOutcomeSchema.statics.deleteOutcome = async function (challengeId) {
   // Delete all ledger entries for this challenge first
   await LedgerEntry.deleteLedgerEntriesForScenario(challengeId);
 
-  // Then delete the outcome
-  return await this.findOneAndDelete({ challengeId });
+  const removed = await this.findOneAndDelete({ challengeId });
+  if (removed?.organization) {
+    await require("../teachingTools/schedule").invalidate({
+      challengeId, organizationId: removed.organization,
+    });
+  }
+  return removed;
 };
 
 const Outcome = mongoose.model(

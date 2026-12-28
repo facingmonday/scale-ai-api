@@ -38,6 +38,8 @@ interface Tag {
 }
 
 interface VaultFile {
+  teachingTool?: string;
+  outdated?: boolean;
   _id: string;
   name: string;
   title: string;
@@ -1054,6 +1056,7 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
                             </span>
                           )}
 
+                          {file.outdated && <span className="text-amber-600 text-xs">Results changed</span>}
                           {role === "admin" && file.visibility === "teachers" && (
                             <span className="text-[10px] px-2 py-0.5 rounded bg-red-500/10 text-red-400 border border-red-500/20 font-semibold">
                               instructors only
@@ -1080,7 +1083,7 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
                         )}
 
                         <div className="flex items-center gap-2">
-                          {role === "admin" && (
+                          {role === "admin" && !file.teachingTool && (
                             <button
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1093,7 +1096,7 @@ const FileVault: React.FC<FileVaultProps> = ({ role }) => {
                               <i className="pi pi-clone" />
                             </button>
                           )}
-                          {!readOnly && (role === "admin" || file.createdBy === user?.id) && (
+                          {!readOnly && !file.teachingTool && (role === "admin" || file.createdBy === user?.id) && (
                             <button
                               onClick={(e) => handleDeleteFile(e, file._id)}
                               className="p-1 hover:text-red-400 text-text-muted transition-colors cursor-pointer"

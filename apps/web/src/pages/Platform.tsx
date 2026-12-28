@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useClerk } from "@clerk/clerk-react";
 import { useLocation } from "react-router-dom";
 import { useAuth } from "@/context/AuthContext";
+import TeachingControls from "../components/TeachingControls";
 import TeachingTeam from "@/components/TeachingTeam";
 import TeacherManagement from "./TeacherManagement";
 import {
@@ -339,6 +340,7 @@ export default function Platform() {
       )}
       {!activity && !id && schools && (
         <>
+          <TeachingControls level="platform" path="/platform/teaching-tools" />
           <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
             {(["teachers", "rooms", "students", "seats"] as const).map(
               (key, i) => (
@@ -414,6 +416,7 @@ export default function Platform() {
       )}
       {school && detail && (
         <>
+          <TeachingControls key={school._id} level="organization" path={path + "/teaching-tools"} />
           <form
             className={panel}
             onSubmit={(e) => change(path, "PATCH", values(e))}
@@ -615,6 +618,7 @@ export default function Platform() {
                       Open classroom
                     </button>
                   </div>
+                  <TeachingControls level="classroomAdmin" path={path + "/classrooms/" + r._id + "/teaching-tools"} />
                   {team === r._id && (
                     <TeachingTeam
                       room={r._id}

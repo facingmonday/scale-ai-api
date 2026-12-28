@@ -28,6 +28,27 @@ router.use(requireMemberAuth(), (req, res, next) => {
   runAdmin(req, res, next);
 });
 
+const teaching = require("../teachingTools/settings");
+function teachingSettings(path, level) {
+  const settings = handle(async (req) => {
+    const scope = { organization: req.organization?._id };
+    if (level === "classroomAdmin") {
+      const classroomId = req.params.room;
+      if (!valid(classroomId) || !await Classroom.exists({ ...scope, _id: classroomId })) {
+        throw fail("Classroom not found.", 404);
+      }
+      scope.classroomId = classroomId;
+      req.auditClassroom = classroomId;
+    }
+    return req.method === "GET"
+      ? teaching.read(scope, level)
+      : teaching.save(scope, level, req.body, req.clerkUser.id);
+  });
+  router.get(path, settings);
+  router.patch(path, settings);
+}
+teachingSettings("/teaching-tools", "platform");
+
 router.get("/teachers", handle(directory));
 router.get(
   "/organizations",
@@ -140,6 +161,8 @@ router.use("/organizations/:id", async (req, res, next) => {
     next(error);
   }
 });
+teachingSettings("/organizations/:id/teaching-tools", "organization");
+teachingSettings("/organizations/:id/classrooms/:room/teaching-tools", "classroomAdmin");
 router.patch(
   "/organizations/:id",
   handle(async (req) => {

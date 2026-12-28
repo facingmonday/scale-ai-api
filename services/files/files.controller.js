@@ -10,6 +10,10 @@ exports.download = async function (req, res, next) {
     }).lean();
     if (!file?.key)
       return res.status(404).json({ error: "File not available" });
+    const key = file.standingsHash
+      ? await require("../teachingTools/results").downloadKey(file)
+      : file.key;
+    if (!key) return res.status(404).json({ error: "File not available" });
     res.attachment(file.name || file.fileName || "download");
     res.set({
       "Cache-Control": "private, no-store",
@@ -18,7 +22,7 @@ exports.download = async function (req, res, next) {
     });
     const stream = storage.readVaultFile(
       file.bucket || process.env.SPACES_BUCKET,
-      file.key,
+      key,
     );
     stream.on("error", () => {
       if (res.headersSent) return res.destroy();
@@ -38,7 +42,12 @@ exports.get = async function (req, res, next) {
     res.set("Cache-Control", "private, no-store");
 
     // Apply optional query filters (tag, folder, search text)
-    const { tag, folder, search } = req.query;
+    const { tag, folder, search, challengeId } = req.query;
+    if (challengeId) {
+      if (!require("mongoose").isObjectIdOrHexString(challengeId))
+        return res.status(400).json({ error: "Choose a challenge." });
+      query.$or = [{ challengeId }, { teachingChallenges: challengeId }];
+    }
     if (tag && tag !== "all") {
       query.tags = tag;
     }
@@ -195,6 +204,7 @@ exports.update = async function (req, res) {
       _id: id,
       classroomId,
       organization: req.organization._id,
+      teachingTool: null,
     });
     if (!file) {
       return res.status(404).json({ error: "File not found" });
@@ -245,6 +255,7 @@ exports.remove = async function (req, res) {
       _id: id,
       classroomId,
       organization: req.organization._id,
+      teachingTool: null,
     });
 
     if (!file) {
@@ -287,6 +298,7 @@ exports.copy = async function (req, res) {
       _id: id,
       organization: req.organization._id,
       classroomId: sourceClassroomId,
+      teachingTool: null,
     });
     if (!file) return res.status(404).json({ error: "File not found." });
 

@@ -441,6 +441,7 @@ async function generateChallengeDebrief({
 }
 
 async function resetChallengeDebriefForRerun({ challengeId, organizationId }) {
+  await require("../../teachingTools/schedule").invalidate({ challengeId, organizationId });
   await Challenge.updateOne(
     { _id: challengeId, organization: organizationId },
     { $unset: { teacherDebrief: 1 } },

@@ -1470,6 +1470,8 @@ classroomSchema.statics.getClassroomSeatSummary = async function (classroomId) {
   };
 };
 
+// Teaching slides use the same query, ordering, ties and cutoff as the student dashboard.
+classroomSchema.statics.buildLeaderboardCategory = buildLeaderboardCategory;
 const Classroom = mongoose.model("Classroom", classroomSchema);
 
 module.exports = Classroom;

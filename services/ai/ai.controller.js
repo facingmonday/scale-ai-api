@@ -226,21 +226,8 @@ exports.getChatHistory = async function (req, res) {
 
 exports.getClassroomReports = async function (req, res) {
   try {
-    const classroomId = req.activeClassroom._id;
-    const query = { classroomId, organization: req.organization._id };
+    const query = vault.visible(req);
     res.set("Cache-Control", "private, no-store");
-
-    // Apply visibility filter based on student/teacher role
-    if (req.classroomRole !== "admin") {
-      query.$and = query.$and || [];
-      query.$and.push({
-        $or: [
-          { visibility: "everyone" },
-          { visibility: "student", userId: req.user._id },
-          { createdBy: req.clerkUser.id }
-        ]
-      });
-    }
 
     // Apply optional query filters (tag and search text)
     const { tag, search } = req.query;
@@ -346,6 +333,7 @@ exports.deleteVaultFile = async function (req, res) {
     const { id } = req.params;
     const report = await ClassroomReport.findOne({
       _id: id,
+      teachingTool: null,
       classroomId: req.activeClassroom._id,
       organization: req.organization._id,
     });

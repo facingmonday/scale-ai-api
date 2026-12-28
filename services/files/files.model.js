@@ -68,6 +68,11 @@ const FileSchema = new mongoose.Schema(
       default: null,
       index: true,
     },
+    teachingTool: { type: String, enum: ["lesson", "debrief", "guide", "resource"] },
+    teachingChallenges: { type: [mongoose.Schema.Types.ObjectId], default: undefined },
+    outdated: Boolean,
+    anonymousKey: String,
+    standingsHash: String,
     reportType: {
       type: String,
       default: null,
@@ -83,6 +88,10 @@ const FileSchema = new mongoose.Schema(
 );
 
 FileSchema.add(baseSchema);
+FileSchema.index(
+  { organization: 1, classroomId: 1, challengeId: 1, teachingTool: 1 },
+  { unique: true, partialFilterExpression: { teachingTool: { $in: ["lesson", "debrief", "guide"] } } },
+);
 
 FileSchema.virtual("id").get(function () {
   return this._id.toHexString();

@@ -1,3 +1,4 @@
+import TeachingControls from "../../../components/TeachingControls";
 import GradingDefaultSettings from "../../../components/GradingDefaultSettings";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog } from "primereact/dialog";
@@ -790,6 +791,9 @@ const TeacherClassroom: React.FC = () => {
           </div>
           )}
 
+          {!isLoadingClassroom && !loadError && activeTab === "automation" && !sessionStorage.getItem("scaleSchool") && (
+            <TeachingControls level="classroom" key={classroomId} classroom={classroomId} />
+          )}
           {!isLoadingClassroom && !loadError && activeTab === "automation" && (
             <AutomationTasksPanel
               classroomId={classroomId}

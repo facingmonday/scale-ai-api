@@ -5,7 +5,36 @@ const VariableDefinition = require("../variableDefinition/variableDefinition.mod
 const MetricDefinition = require("../metricDefinition/metricDefinition.model");
 const defaultTemplatesData = require("./defaultTemplatesData");
 
-const SUPPLY_CHAIN_TEMPLATE_VERSION = 4;
+const SUPPLY_CHAIN_TEMPLATE_VERSION = 5;
+function supplyChainMeasures() {
+  return [
+    ["dryWaste", "Dry waste", "units", "sum", "asc",
+      "Ambient inventory wasteUnits this period, including spoiled or discarded dry stock. Count each discarded unit once."],
+    ["refrigeratedWaste", "Refrigerated waste", "units", "sum", "asc",
+      "Refrigerated inventory wasteUnits this period, including spoiled or discarded chilled stock. Count each discarded unit once."],
+    ["inventoryPurchased", "Inventory purchased", "units", "sum", "desc",
+      "Total units purchased and received this period across all inventory buckets. Exclude opening balances and pending orders."],
+    ["inventoryOnHand", "Inventory on hand", "units", "last", "desc",
+      "Sum of the reconciled endUnits across all inventory buckets after usage, waste and overflow for this period."],
+    ["grossMargin", "Gross margin", "currency", "sum", "desc",
+      "Gross margin in dollars this period: revenue minus the direct cost of goods sold. Use ingredients and supplies consumed for units sold at the defined unit costs. Exclude unsold purchases, disposal, holding and overhead. Round to cents."],
+  ].map(([key, label, format, aggregation, leaderboardSortDirection, aiPromptRule], index) => ({
+    key, label, format, aggregation, leaderboardSortDirection, aiPromptRule,
+    description: aiPromptRule, dataType: "number", sortOrder: 90 + index * 10,
+    isPrimaryLeaderboardMetric: false,
+    displayIn: { table: true, kpi: false, chart: true, leaderboard: false, studentLeaderboard: false, detail: true },
+  }));
+}
+
+// Upgrade a seed once. Preserve edited fields, unrelated definitions and
+// subsequent intentional removals. Classroom copies have their own lifecycle.
+function upgradeSupplyChain(template, payload) {
+  if (template.version >= SUPPLY_CHAIN_TEMPLATE_VERSION || !Array.isArray(payload?.metricDefinitions)) return false;
+  const keys = new Set(payload.metricDefinitions.map(metric => metric.key));
+  payload.metricDefinitions.push(...supplyChainMeasures().filter(metric => !keys.has(metric.key)));
+  template.version = SUPPLY_CHAIN_TEMPLATE_VERSION;
+  return true;
+}
 const SUPPLY_CHAIN_METRIC_KEYS = [
   "sales",
   "revenue",
@@ -21,8 +50,13 @@ function backfillTemplateLeaderboardConfiguration(metricDefinitions) {
     return { changed: false, definitions: metricDefinitions };
   }
   const keys = new Set(metricDefinitions.map((definition) => definition?.key));
+  const supplyChainKeys = new Set([
+    ...SUPPLY_CHAIN_METRIC_KEYS,
+    "netCashChange",
+    ...supplyChainMeasures().map(({ key }) => key),
+  ]);
   const isCanonicalSupplyChain =
-    keys.size === SUPPLY_CHAIN_METRIC_KEYS.length &&
+    [...keys].every((key) => supplyChainKeys.has(key)) &&
     SUPPLY_CHAIN_METRIC_KEYS.every((key) => keys.has(key));
   const eligible = metricDefinitions
     .filter(
@@ -866,6 +900,7 @@ classroomTemplateSchema.statics.getPizzaShopMetricDefinitions = function () {
       displayIn: { table: true, kpi: true, chart: true, leaderboard: true, detail: true },
       sortOrder: 70,
     },
+    ...supplyChainMeasures(),
   ];
 };
 
@@ -1048,7 +1083,13 @@ classroomTemplateSchema.statics.ensureGlobalDefaultTemplate =
   async function () {
     const key = this.GLOBAL_DEFAULT_KEY;
     const existing = await this.findOne({ organization: null, key });
-    if (existing) return existing;
+    if (existing) {
+      if (upgradeSupplyChain(existing, existing.payload)) {
+        existing.markModified("payload");
+        await existing.save();
+      }
+      return existing;
+    }
     const payload = {
       ...configureEconomics(key, this.getPizzaShopMetricDefinitions(), supplyChainDefaults),
       variableDefinitionsByAppliesTo: {
@@ -1709,6 +1750,9 @@ classroomTemplateSchema.statics.copyGlobalToOrganization = async function (
         }
       }
 
+      if (globalTemplate.key === this.GLOBAL_DEFAULT_KEY && upgradeSupplyChain(existingOrgTemplate, payload)) {
+        hasChanges = true;
+      }
       if (hasChanges) {
         existingOrgTemplate.payload = payload;
         existingOrgTemplate.updatedBy = clerkUserId;

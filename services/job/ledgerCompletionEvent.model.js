@@ -59,8 +59,11 @@ const ledgerCompletionEventSchema = new mongoose.Schema({
   error: { type: String, default: null },
   lastAttemptAt: { type: Date, default: null },
   processedAt: { type: Date, default: null },
+  teachingDue: Date,
+  teachingWorkspace: String,
 }).add(baseSchema);
 
+ledgerCompletionEventSchema.index({ teachingDue: 1 }, { sparse: true });
 ledgerCompletionEventSchema.index({ challengeId: 1, eventType: 1 });
 ledgerCompletionEventSchema.index({ status: 1, updatedDate: 1 });
 
@@ -289,6 +292,8 @@ ledgerCompletionEventSchema.statics.recordChallengeLedgersComplete = async funct
     {
       $setOnInsert: {
         eventType: EVENT_TYPES.CHALLENGE_LEDGERS_COMPLETE,
+        teachingDue: new Date(),
+        teachingWorkspace: process.env.SCALE_WORKSPACE_ID || "local",
         idempotencyKey,
         classroomId: challenge.classroomId,
         challengeId,
@@ -305,6 +310,12 @@ ledgerCompletionEventSchema.statics.recordChallengeLedgersComplete = async funct
     { upsert: true, new: true, setDefaultsOnInsert: true },
   );
 
+  if (event.teachingDue && challenge.week > 0 && challenge.isPublished) {
+    // Freeze the semester cutoff and definitions even when the worker is offline.
+    // The durable marker lets the worker recover a failed snapshot independently.
+    await require("../teachingTools/schedule").ensureRun(challenge, event)
+      .catch(error => console.warn("Teaching snapshot deferred", error.name));
+  }
   if (options.enqueue !== false && event.status !== "completed") {
     await enqueuePersistedEvent(event);
   }

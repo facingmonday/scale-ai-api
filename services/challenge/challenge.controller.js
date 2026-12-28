@@ -1818,6 +1818,8 @@ exports.releaseFeedbackScenario = async function (req, res) {
       });
     }
 
+    await require("../teachingTools/schedule").onRelease(releasedChallenge)
+      .catch(error => console.warn("Could not refresh teaching deck", error.name));
     // Trigger student notifications in bulk
     await LedgerEntry.sendResultsNotifications(releasedChallenge._id);
 

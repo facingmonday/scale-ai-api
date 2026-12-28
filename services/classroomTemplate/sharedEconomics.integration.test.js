@@ -147,6 +147,11 @@ test("fresh seed, common opening ledger, two rounds, retries and late enrollment
       revenue: 160,
       costs: 160 - profit,
       waste: 0,
+      dryWaste: 0,
+      refrigeratedWaste: 0,
+      inventoryPurchased: 8,
+      inventoryOnHand: 21,
+      grossMargin: 110,
       netProfit: profit,
       cashBefore: 0,
       cashAfter: 0,
@@ -202,6 +207,8 @@ test("fresh seed, common opening ledger, two rounds, retries and late enrollment
     assert.equal(result.cashAfter, balance);
     const entry = await Worker.writeLedgerEntry(job, result, context);
     assert.equal(entry.metrics.get("cashAfter"), balance);
+    assert.equal(entry.metrics.get("inventoryOnHand"), 21);
+    assert.equal(entry.metrics.get("grossMargin"), 110);
     await assert.rejects(
       Worker.writeLedgerEntry(job, result, context),
       /already exists/,

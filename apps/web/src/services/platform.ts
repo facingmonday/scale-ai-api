@@ -18,9 +18,11 @@ export async function schoolRequest<T>(
   method = "GET",
   data?: unknown,
   school?: string,
+  classroom?: string,
 ): Promise<T> {
   const headers = await TokenHandler.getHeaders();
   if (school) headers["X-Platform-Organization"] = school;
+  if (classroom) headers["x-classroom"] = classroom;
   const response = await axios({
     url: API_HOST + "/" + API_VERSION + path,
     method,

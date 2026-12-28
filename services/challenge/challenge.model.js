@@ -1950,6 +1950,8 @@ scenarioSchema.statics.releaseDelayedFeedback = async function (now) {
       challenge.automationStatus = "feedbackReleased";
       challenge.automationLastCheckedAt = now;
       await challenge.save();
+      await require("../teachingTools/schedule").onRelease(challenge)
+        .catch(error => console.warn("Could not refresh teaching deck", error.name));
 
       const LedgerEntry = require("../ledger/ledger.model");
       await LedgerEntry.sendResultsNotifications(challenge._id);

@@ -32,6 +32,7 @@ import ScenarioCancelBatchAndReRun from "@/components/ChallengeCancelBatchAndReR
 import ChallengeStopCalculationAndReopen from "@/components/ChallengeStopCalculationAndReopen";
 import ScenarioRemoveOutcomeAction from "@/components/ChallengeRemoveOutcomeAction";
 import ClassroomSummary from "@/components/ClassroomSummary";
+import TeachingFiles from "../../../components/TeachingFiles";
 import TeacherDebriefCard from "@/components/TeacherDebriefCard";
 import DownloadChallengeResultsButton from "@/components/DownloadChallengeResultsButton";
 
@@ -704,6 +705,10 @@ const Challenge: React.FC = () => {
               id &&
               challenge.isClosed && (
                 <div className="mb-4 space-y-6">
+                  {getChallengePresentationStatus(challenge, { audience: "teacher" }) === "Completed" &&
+                    !sessionStorage.getItem("scaleSchool") && (
+                      <TeachingFiles classroom={activeClassroom._id} challenge={id} key={activeClassroom._id + id} />
+                  )}
                   <TeacherDebriefCard
                     debrief={challenge.teacherDebrief}
                     isGenerating={isGeneratingDebrief}

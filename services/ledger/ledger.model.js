@@ -1373,6 +1373,11 @@ ledgerEntrySchema.statics.overrideLedgerEntry = async function (
   entry.updatedBy = clerkUserId;
 
   await entry.save();
+  if (entry.challengeId && patch?.metrics) {
+    await require("../teachingTools/schedule").invalidate({
+      challengeId: entry.challengeId, organizationId: entry.organization,
+    });
+  }
   return entry;
 };
 
