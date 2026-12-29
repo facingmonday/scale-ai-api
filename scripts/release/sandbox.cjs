@@ -401,24 +401,20 @@ async function main() {
   await preflight();
   step("Platform sign-in with MFA");
   operator = await admin();
-  const teachers = {};
-  for (const mode of ["student", "shared", "professor"])
-    teachers[mode] = await teacherFor(mode);
+  // A single school at a time keeps the test instance within Clerk's
+  // request limits. Exhaust each seat before adding the next one.
+  for (const mode of ["student", "professor", "shared"]) {
+    const teacher = await teacherFor(mode);
+    for (const route of ["link", "email", "id"]) {
+      const key = mode + "-" + route;
+      const item = (state.cases[key] ||= {});
+      await createRoom(teacher, mode, route, item);
+      await exercise(teacher, mode, route, item);
+    }
+    if (mode === "shared") await multipleSchools(teacher);
+    await close(teacher);
+  }
   await close(operator);
-  // Each school has an independent balance. Within that school, exhaust one
-  // purchase before starting the next, keeping the three funding paths isolated.
-  await Promise.all(
-    Object.entries(teachers).map(async ([mode, teacher]) => {
-      for (const route of ["link", "email", "id"]) {
-        const key = mode + "-" + route;
-        const item = (state.cases[key] ||= {});
-        await createRoom(teacher, mode, route, item);
-        await exercise(teacher, mode, route, item);
-      }
-    }),
-  );
-  await multipleSchools(teachers.shared);
-  for (const p of Object.values(teachers)) await close(p);
   assert.deepEqual(report.version, active());
   assert.equal(report.checks.length, 9);
   fs.writeFileSync(
