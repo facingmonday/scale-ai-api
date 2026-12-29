@@ -33,11 +33,19 @@ const assertTest = () =>
       env.STRIPE_SECRET_KEY?.startsWith("sk_test_"),
     "Missing test credentials",
   );
-const assisted = process.env.SCALE_CHECKOUT_ASSISTED === "1";
+const matrix = process.argv.includes("--matrix");
+const assisted = !matrix && process.env.SCALE_CHECKOUT_ASSISTED === "1";
+let isolated, price;
+if (matrix)
+  assert(
+    !fs.existsSync(stateFile),
+    "Isolated suites require an empty run directory.",
+  );
 let browser, clerk, stripe, operator;
 const report = {
   checks: [],
-  checkoutMode: assisted ? "operator" : "browser",
+  checkoutMode: matrix ? "isolated" : assisted ? "operator" : "browser",
+  releaseId: process.env.SCALE_RELEASE_ID,
   run: state.run,
   resumed: fs.existsSync(stateFile),
 };
@@ -96,22 +104,26 @@ async function preflight() {
     publishableKey: env.CLERK_PUBLISHABLE_KEY,
   });
   stripe = new (require("stripe"))(env.STRIPE_SECRET_KEY);
-  const price = await stripe.prices.retrieve(env.STRIPE_SEAT_PRICE_ID);
-  assert(price.active && !price.livemode);
-  const hooks = await stripe.webhookEndpoints.list({ limit: 100 });
-  assert(
-    hooks.data.some(
-      (h) =>
-        h.status === "enabled" &&
-        !h.livemode &&
-        new URL(h.url).hostname === "webhooks-dev.scalelxp.com" &&
-        ["completed", "async_payment_succeeded", "async_payment_failed"].every(
-          (n) =>
-            h.enabled_events.includes("checkout.session." + n) ||
-            h.enabled_events.includes("*"),
-        ),
-    ),
+  price = await require("./stripe-checks.cjs").checkConfiguration(
+    stripe,
+    env.STRIPE_SEAT_PRICE_ID,
   );
+  if (matrix) {
+    report.stripeApi = {
+      sandbox: true,
+      amount: price.unit_amount,
+      currency: price.currency,
+      price: true,
+      webhook: true,
+      sessions: [],
+    };
+    isolated = await require("./isolated.cjs").start({
+      app,
+      api,
+      env,
+      run: state.run,
+    });
+  }
   const u = await clerk.users.getUser(env.SCALE_TEST_ADMIN_ID);
   assert(
     u.twoFactorEnabled &&
@@ -119,8 +131,12 @@ async function preflight() {
   );
   browser = await chromium.launch({ headless: !assisted });
 }
-async function pageFor() {
-  const p = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+async function pageFor(hosted = false) {
+  const p = await browser.newPage({
+    serviceWorkers: "block",
+    viewport: { width: 1440, height: 960 },
+  });
+  if (isolated && !hosted) await isolated.connect(p);
   p.setDefaultTimeout(30000);
   p.setDefaultNavigationTimeout(90000);
   await p.goto(app, { waitUntil: "domcontentloaded" });
@@ -135,7 +151,7 @@ async function close(p) {
   await p.context().close();
 }
 async function admin() {
-  const p = await pageFor();
+  const p = await pageFor(true);
   const otp = new TOTP({ secret: env.SCALE_TEST_ADMIN_TOTP });
   const interval = otp.period * 1000;
   const untilNext = interval - (Date.now() % interval);
@@ -167,10 +183,17 @@ async function admin() {
   assert.equal(result, "complete");
   await p.goto(app + "/platform");
   await p.getByLabel("School name", { exact: true }).waitFor();
+  if (isolated) {
+    assert.equal((await call(p, "/auth/me")).platformAdmin, true);
+    report.devMfa = true;
+    await isolated.connect(p);
+  }
   return p;
 }
+const cohort = env.SCALE_SANDBOX_COHORT || state.run;
+assert(/^[a-f0-9]{8}-[0-9a-f]$/.test(cohort), "Invalid synthetic user cohort");
 function email(label) {
-  return "scale-" + state.run + "-" + label + "+clerk_test@example.com";
+  return "scale-" + cohort + "-" + label + "+clerk_test@example.com";
 }
 async function userFor(label) {
   const address = email(label);
@@ -184,13 +207,20 @@ async function userFor(label) {
       lastName: "Tester",
       skipPasswordRequirement: true,
       skipPasswordChecks: true,
-      privateMetadata: { testRun: state.run },
+      privateMetadata: { testRun: cohort },
     }));
-  assert(user.privateMetadata.testRun === state.run);
+  assert(
+    user.privateMetadata.testRun === cohort &&
+      user.id !== env.SCALE_TEST_ADMIN_ID,
+  );
+  assert.equal(user.primaryEmailAddress?.emailAddress, address);
   return user;
 }
-async function login(user, org) {
-  assert(user.privateMetadata.testRun === state.run);
+async function login(user, org = null) {
+  assert(
+    user.privateMetadata.testRun === cohort &&
+      user.id !== env.SCALE_TEST_ADMIN_ID,
+  );
   const p = await pageFor();
   const ticket = await clerk.signInTokens.createSignInToken({
     userId: user.id,
@@ -258,9 +288,11 @@ async function clickPost(page, button, route) {
     reject = fail;
   });
   const observe = async (req) => {
-    if (req.request().method() !== "POST") return req.continue();
+    if (req.request().method() !== "POST") return req.fallback();
     try {
-      const response = await req.fetch({ maxRetries: 0 });
+      const response = isolated
+        ? await isolated.fetchApi(req)
+        : await req.fetch({ maxRetries: 0 });
       const body = await response.json();
       await req.fulfill({ response });
       if (!response.ok())
@@ -291,6 +323,7 @@ async function clickPost(page, button, route) {
   }
 }
 async function teacherFor(mode) {
+  step("Prepare " + mode + " teacher identity");
   const label = mode + "-teacher";
   const user = await userFor(label);
   let school = state.schools[mode];
@@ -311,6 +344,8 @@ async function teacherFor(mode) {
         "/platform/organizations",
       ));
     assert(data.fundingMode === mode && data.clerkOrganizationId);
+    if (isolated && !found)
+      temporarySchools.set(data.clerkOrganizationId, schoolName);
     school = state.schools[mode] = {
       id: data._id,
       org: data.clerkOrganizationId,
@@ -399,6 +434,38 @@ async function createRoom(teacher, mode, route, item) {
   }
   return item.room;
 }
+// Only dispose of synthetic schools created by this invocation. Reusable
+// identities and schools belonging to hosted tests are never removed.
+const temporarySchools = new Map();
+async function cleanSchools() {
+  for (const [organizationId, name] of temporarySchools) {
+    const school = await clerk.organizations.getOrganization({
+      organizationId,
+    });
+    assert(
+      isolated &&
+        school.id === organizationId &&
+        school.name === name &&
+        school.privateMetadata?.scaleWorkspace === isolated.workspace,
+      "Test organization no longer matches this run",
+    );
+    const members = await clerk.organizations.getOrganizationMembershipList({
+      organizationId,
+      limit: 100,
+    });
+    assert(
+      members.totalCount === members.data.length &&
+        members.data.every(
+          (m) =>
+            m.publicUserData?.identifier?.startsWith("scale-" + cohort + "-") &&
+            m.publicUserData.identifier.endsWith("+clerk_test@example.com"),
+        ),
+      "School contains unexpected members. Leaving it intact.",
+    );
+    await clerk.organizations.deleteOrganization(organizationId);
+    temporarySchools.delete(organizationId);
+  }
+}
 async function main() {
   console.log("Run", state.run, "directory", dir);
   await preflight();
@@ -418,6 +485,7 @@ async function main() {
     await close(teacher);
   }
   await close(operator);
+  await cleanSchools();
   assert.deepEqual(report.version, active());
   assert.equal(report.checks.length, 9);
   fs.writeFileSync(
@@ -432,6 +500,7 @@ main()
       "Blocked at",
       stage,
       error.name,
+      error.errors?.[0]?.code || "",
       (error.message || "")
         .split("\n")
         .slice(-6)
@@ -443,7 +512,12 @@ main()
     process.exitCode = 1;
   })
   .finally(async () => {
-    await browser?.close();
+    try {
+      await browser?.close();
+      await cleanSchools();
+    } finally {
+      await isolated?.close();
+    }
   });
 
 async function eventually(fn, label, ms = 60000) {
@@ -461,6 +535,7 @@ async function pay(page, button, type, item, skipReturn = false) {
       : skipReturn
         ? "interruptedCheckout"
         : "learnerCheckout";
+  const actor = isolated ? (await call(page, "/auth/me")).user._id : null;
   const data = await clickPost(
     page,
     button,
@@ -468,6 +543,58 @@ async function pay(page, button, type, item, skipReturn = false) {
   );
   assert(data.sessionId?.startsWith("cs_test_"));
   const session = await stripe.checkout.sessions.retrieve(data.sessionId);
+  if (isolated) {
+    const scenario = item.scenario,
+      school = state.schools[scenario.split("-")[0]];
+    const kind = skipReturn
+      ? "interrupted"
+      : item === state.extra
+        ? "switch"
+        : type === "org"
+          ? "prepaid"
+          : "student";
+    step("Verify Stripe sandbox API " + scenario + " " + kind);
+    const proof = await require("./stripe-checks.cjs").checkSession(
+      stripe,
+      price,
+      session,
+      {
+        app,
+        workspace: isolated.workspace,
+        actor,
+        url: data.checkoutUrl,
+        item,
+        kind,
+        school,
+        scenario,
+      },
+    );
+    await page.waitForURL(
+      (url) =>
+        url.origin === "https://checkout.stripe.com" &&
+        url.pathname === new URL(session.url).pathname,
+      { waitUntil: "commit" },
+    );
+    if (skipReturn) await page.context().close();
+    step("Simulate signed payment and replay " + scenario + " " + kind);
+    await isolated.fulfill(session);
+    report.stripeApi.sessions.push({
+      ...proof,
+      fulfilled: true,
+      replayed: true,
+    });
+    item[key] = session.id;
+    save();
+    if (skipReturn) {
+      await isolated.recover();
+      return;
+    }
+    await page.goto(
+      session.success_url.replace("{CHECKOUT_SESSION_ID}", session.id),
+      { waitUntil: "domcontentloaded" },
+    );
+    return;
+  }
   assert(
     !session.livemode &&
       session.status === "open" &&
@@ -619,6 +746,7 @@ async function exercise(teacher, mode, route, item) {
   const key = mode + "-" + route,
     room = item.room,
     org = state.schools[mode].org;
+  item.scenario = key;
   const people = [
     ...(mode === "student" ? [] : ["prepaid"]),
     "paid",
@@ -883,7 +1011,7 @@ async function multipleSchools(teacher) {
   await page.goto(app + "/classrooms/" + from.room);
   await arrived(page, from, oldOrg);
   await page.goto(app + "/join?orgId=" + newOrg + "&classroomId=" + to.room);
-  const extra = (state.extra ||= { room: to.room });
+  const extra = (state.extra ||= { room: to.room, scenario: "shared-link" });
   await pay(
     page,
     page.getByRole("button", { name: /Buy my pass/ }),

@@ -36,15 +36,81 @@ export function validateTests(text) {
 function countFrom(summary, key) {
   return Number(summary.match(new RegExp("ℹ " + key + " (\\d+)"))?.[1]);
 }
-export function validateSandbox(version, report) {
-  assert(report.run && !report.resumed, "Expected a fresh sandbox run");
+export function validateSandbox(version, report, releaseId) {
+  assert(
+    releaseId && report.releaseId === releaseId,
+    "Sandbox belongs to a different release request",
+  );
+  assert.equal(
+    report.checkoutMode,
+    "isolated",
+    "Release requires the isolated browser matrix",
+  );
+  assert.equal(report.devMfa, true, "Missing dev MFA verification");
+  assert(
+    /^[a-f0-9]{8}-[a-f0-9]$/.test(report.run) && report.resumed === false,
+    "Expected a fresh sandbox run",
+  );
   assert.equal(report.interrupted, true, "Missing interrupted return");
   assert.equal(report.multipleSchools, true, "Missing school switch");
   assert.deepEqual(report.version, version, "Dev changed while testing");
   assert.equal(report.checks.length, 9, "Missing sandbox checks");
+  for (const field of ["sandbox", "price", "webhook"])
+    assert.equal(
+      report.stripeApi?.[field],
+      true,
+      "Missing Stripe API check " + field,
+    );
+  assert(
+    Number.isSafeInteger(report.stripeApi.amount) &&
+      report.stripeApi.amount > 0 &&
+      /^[a-z]{3}$/.test(report.stripeApi.currency),
+    "Missing sandbox seat price or currency",
+  );
+  const sessions = report.stripeApi.sessions;
+  assert(
+    Array.isArray(sessions) && sessions.length === 17,
+    "Expected all 17 sandbox API sessions",
+  );
+  assert.equal(
+    new Set(sessions.map((s) => s.sessionHash)).size,
+    17,
+    "Duplicate Stripe session evidence",
+  );
+  for (const session of sessions) {
+    assert(
+      /^[a-f0-9]{64}$/.test(session.sessionHash),
+      "Missing Stripe session fingerprint",
+    );
+    for (const field of [
+      "price",
+      "metadata",
+      "redirects",
+      "expired",
+      "fulfilled",
+      "replayed",
+    ])
+      assert.equal(
+        session[field],
+        true,
+        session.scenario + " missing " + field,
+      );
+  }
   for (const mode of modes)
     for (const route of routes) {
       const key = mode + "-" + route;
+      const required = ["student"];
+      if (mode !== "student") required.push("prepaid");
+      if (key === "student-link") required.push("interrupted");
+      if (key === "shared-link") required.push("switch");
+      assert.deepEqual(
+        sessions
+          .filter((s) => s.scenario === key)
+          .map((s) => s.kind)
+          .sort(),
+        required.sort(),
+        key + " missing or extra Stripe sessions",
+      );
       const check = report.checks.find((c) => c.key === key);
       assert(
         check &&
@@ -56,6 +122,7 @@ export function validateSandbox(version, report) {
     }
 }
 export async function gate({
+  releaseId,
   candidate,
   inspect,
   automated,
@@ -66,7 +133,7 @@ export async function gate({
   validateVersion(candidate.version, candidate.head);
   const tests = validateTests(await automated());
   const report = await sandbox();
-  validateSandbox(candidate.version, report);
+  validateSandbox(candidate.version, report, releaseId);
   assert.deepEqual(
     await inspect(),
     candidate,

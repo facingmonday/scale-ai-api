@@ -60,7 +60,7 @@ stripe trigger checkout.session.completed
 - Paid webhooks credit the selected balance or a student pass for the purchased classroom. A pending student receipt binds the account, school, room and verified roster row before Stripe Checkout opens. A repeat request reuses the same open session.
 - Workers finish eligible paid enrollments even after the browser closes. The verified return endpoint can also complete pending work. A held or blocked receipt does not enroll the student. Inspect the checkout record's payment status, enrollment state and next check time separately. Never address a pending payment by charging the student again.
 - If a payment deadline or closure has passed, recovery uses the original Stripe event time. Missing event evidence leaves a pending receipt for investigation. Check outstanding records before the [Stripe event retention window](https://docs.stripe.com/api/events/list) expires. Never estimate settlement time from session creation.
-- Use the [dev checkout and release checks](../../.do/README.md#verify-an-explicit-release) to verify real sandbox payments separately from simulated billing tests.
+- The [release matrix](../../.do/README.md#verify-an-explicit-release) requires real Stripe sandbox session creation, verification and expiration. It simulates settlement and replay against the isolated API with its own signing key. Use the separate hosted checkout command for end-to-end test card payments.
 
 ## Security
 

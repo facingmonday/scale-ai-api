@@ -213,7 +213,12 @@ export async function runRelease(root, apply) {
     console.log("Running", script);
     const file = path.join(dir, script + ".log");
     const fd = fs.openSync(file, "wx", 0o600);
-    const env = { ...process.env, NO_COLOR: "1", SCALE_SANDBOX_DIR: dir };
+    const env = {
+      ...process.env,
+      NO_COLOR: "1",
+      SCALE_SANDBOX_DIR: dir,
+      SCALE_RELEASE_ID: id,
+    };
     delete env.FORCE_COLOR;
     for (const key of Object.keys(env)) {
       if (
@@ -236,6 +241,7 @@ export async function runRelease(root, apply) {
   }
   try {
     const result = await gate({
+      releaseId: id,
       candidate,
       inspect: () => inspect(apply),
       automated: () => {
@@ -253,7 +259,7 @@ export async function runRelease(root, apply) {
             !fs.existsSync(path.join(dir, "verified.json")),
           "Fresh sandbox required",
         );
-        check("test:sandbox");
+        check("test:release-matrix");
         return JSON.parse(fs.readFileSync(path.join(dir, "verified.json")));
       },
       deploy: () => {
@@ -308,7 +314,9 @@ export async function runRelease(root, apply) {
       result.tests,
       "automated tests,",
       result.report.checks.length,
-      "sandbox scenarios",
+      "browser scenarios,",
+      result.report.stripeApi.sessions.length,
+      "Stripe sandbox API sessions, simulated payment confirmations",
     );
   } catch (error) {
     record.failedAt = record.status;

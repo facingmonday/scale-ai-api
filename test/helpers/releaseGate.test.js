@@ -17,9 +17,25 @@ async function fixture() {
   const { modes, routes } = await release;
   const checks = [];
   const cases = [];
+  const sessions = [];
   for (const mode of modes)
     for (const route of routes) {
       cases.push("✔ enroll and return: " + mode + " / " + route + " (10ms)");
+      const ids = mode === "student" ? ["student"] : ["student", "prepaid"];
+      if (mode === "student" && route === "link") ids.push("interrupted");
+      if (mode === "shared" && route === "link") ids.push("switch");
+      for (const kind of ids)
+        sessions.push({
+          scenario: mode + "-" + route,
+          kind,
+          sessionHash: String(sessions.length).padStart(64, "0"),
+          price: true,
+          metadata: true,
+          redirects: true,
+          expired: true,
+          fulfilled: true,
+          replayed: true,
+        });
       checks.push({
         key: mode + "-" + route,
         students: mode === "student" && route !== "link" ? 1 : 2,
@@ -33,7 +49,19 @@ async function fixture() {
     cases.join("\n") +
     "\nℹ tests 9\nℹ pass 9\nℹ fail 0\nℹ skipped 0\nℹ cancelled 0\nℹ todo 0\n";
   const report = {
-    run: "run",
+    run: "abcdef12-3",
+    resumed: false,
+    releaseId: "fresh",
+    devMfa: true,
+    checkoutMode: "isolated",
+    stripeApi: {
+      sandbox: true,
+      amount: 2499,
+      currency: "usd",
+      price: true,
+      webhook: true,
+      sessions,
+    },
     version,
     checks,
     interrupted: true,
@@ -45,6 +73,7 @@ async function fixture() {
     report,
     count: () => deployments,
     options: {
+      releaseId: "fresh",
       candidate,
       automated: () => log,
       sandbox: () => report,
@@ -76,9 +105,32 @@ test("failed, missing, skipped and stale checks cannot publish a release", async
         f.log.replace("professor / id", "professor / email")),
     (f) => (f.options.automated = () => ""),
     (f) => f.report.checks.pop(),
+    (f) => delete f.report.stripeApi,
+    (f) => (f.report.releaseId = "previous-release"),
+    (f) => (f.report.devMfa = false),
+    (f) => (f.report.checkoutMode = "operator"),
+    (f) => (f.report.stripeApi.sandbox = false),
+    (f) => (f.report.stripeApi.webhook = false),
+    (f) => (f.report.stripeApi.price = false),
+    (f) => (f.report.stripeApi.amount = 0),
+    (f) => delete f.report.stripeApi.currency,
+    (f) => f.report.stripeApi.sessions.pop(),
+    (f) => (f.report.stripeApi.sessions[0].scenario = "shared-email"),
+    (f) =>
+      (f.report.stripeApi.sessions[0].sessionHash =
+        f.report.stripeApi.sessions[1].sessionHash),
+    ...[
+      "expired",
+      "metadata",
+      "price",
+      "redirects",
+      "fulfilled",
+      "replayed",
+    ].map((k) => (f) => delete f.report.stripeApi.sessions[3][k]),
     (f) => (f.report.checks[0].arrival = false),
     (f) => (f.report.checks[5].students = 1),
     (f) => (f.report.resumed = true),
+    (f) => delete f.report.resumed,
     (f) => (f.report.interrupted = false),
     (f) => (f.report.multipleSchools = false),
     (f) => (f.report.version = { ...version, deployment: "superseded" }),
