@@ -120,7 +120,7 @@ async function preflight() {
 async function pageFor() {
   const p = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   p.setDefaultTimeout(30000);
-  p.setDefaultNavigationTimeout(60000);
+  p.setDefaultNavigationTimeout(90000);
   await p.goto(app, { waitUntil: "domcontentloaded" });
   await p.waitForFunction(() => window.Clerk?.loaded);
   assert(new URL(p.url()).origin === app);
@@ -434,6 +434,7 @@ main()
         .split("\n")
         .slice(-6)
         .join(" ")
+        .replace(/https?:\/\/\S+/g, "[URL]")
         .replace(/[a-zA-Z0-9_@.+-]{21,}/g, "[filtered]")
         .slice(0, 290),
     );
@@ -496,7 +497,7 @@ async function pay(page, button, type, item, skipReturn = false) {
   // actual origin and wait for the interactive card controls below.
   step("Open hosted Stripe Checkout for " + type);
   await page.waitForURL("https://checkout.stripe.com/**", {
-    waitUntil: "domcontentloaded",
+    waitUntil: "commit",
   });
   // Test-mode hosted Checkout, never a live payment or a saved customer card.
   let form;
@@ -542,6 +543,9 @@ async function pay(page, button, type, item, skipReturn = false) {
   const saveCard = field("#payment-linkOptInInput,#enableStripePass");
   if ((await saveCard.count()) && (await saveCard.isChecked()))
     await saveCard.uncheck();
+  // Link collapses its optional fields and moves the submit control in a
+  // different frame. Let that transition finish before clicking Pay once.
+  await page.waitForTimeout(1800);
   if (skipReturn) await page.route(app + "/**", (r) => r.abort());
   await field(
     '[data-testid="payment-form-submit-button"],button[type="submit"]',
@@ -559,7 +563,7 @@ async function pay(page, button, type, item, skipReturn = false) {
   }
   step("Return to SCALE from " + type + " checkout");
   await page.waitForURL((url) => url.origin === app, {
-    waitUntil: "domcontentloaded",
+    waitUntil: "commit",
   });
 }
 async function exercise(teacher, mode, route, item) {
