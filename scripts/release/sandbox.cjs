@@ -33,9 +33,11 @@ const assertTest = () =>
       env.STRIPE_SECRET_KEY?.startsWith("sk_test_"),
     "Missing test credentials",
   );
+const assisted = process.env.SCALE_CHECKOUT_ASSISTED === "1";
 let browser, clerk, stripe, operator;
 const report = {
   checks: [],
+  checkoutMode: assisted ? "operator" : "browser",
   run: state.run,
   resumed: fs.existsSync(stateFile),
 };
@@ -115,7 +117,7 @@ async function preflight() {
     u.twoFactorEnabled &&
       u.privateMetadata.testRun === "scale-sandbox-checkout-admin",
   );
-  browser = await chromium.launch();
+  browser = await chromium.launch({ headless: !assisted });
 }
 async function pageFor() {
   const p = await browser.newPage({ viewport: { width: 1440, height: 960 } });
@@ -499,6 +501,35 @@ async function pay(page, button, type, item, skipReturn = false) {
   await page.waitForURL("https://checkout.stripe.com/**", {
     waitUntil: "commit",
   });
+  if (skipReturn) await page.route(app + "/**", (r) => r.abort());
+  if (assisted) {
+    step("Complete the displayed sandbox checkout with a Stripe test card");
+    await page.bringToFront();
+  } else {
+    await submitTestCard(page);
+  }
+  await eventually(
+    async () => {
+      const current = await stripe.checkout.sessions.retrieve(session.id);
+      assert(
+        !current.livemode && current.status !== "expired",
+        "Sandbox checkout expired",
+      );
+      return current.payment_status === "paid" && current.status === "complete";
+    },
+    "Stripe test confirmation",
+    assisted ? 300000 : 90000,
+  );
+  if (skipReturn) {
+    await page.context().close();
+    return;
+  }
+  step("Return to SCALE from " + type + " checkout");
+  await page.waitForURL((url) => url.origin === app, {
+    waitUntil: "commit",
+  });
+}
+async function submitTestCard(page) {
   // Test-mode hosted Checkout, never a live payment or a saved customer card.
   let form;
   await eventually(
@@ -527,44 +558,62 @@ async function pay(page, button, type, item, skipReturn = false) {
     60000,
   );
   const field = (selector) => form.locator(selector).first();
-  await field("#cardNumber,#payment-numberInput").fill("4242424242424242");
-  await field("#cardExpiry,#payment-expiryInput").fill("1234");
-  await field("#cardCvc,#payment-cvcInput").fill("123");
-  const fields = {
-    "#billingName,#payment-nameInput": "Sandbox Tester",
-    "#billingAddressLine1": "123 Test Road",
-    "#billingLocality": "Bentonville",
-    "#billingPostalCode,#payment-postalCodeInput": "72712",
-  };
-  for (const [selector, value] of Object.entries(fields))
-    if (await field(selector).isVisible()) await field(selector).fill(value);
+  const number = field("#cardNumber,#payment-numberInput");
+  const expiry = field("#cardExpiry,#payment-expiryInput");
+  const cvc = field("#cardCvc,#payment-cvcInput");
+  await number.fill("4242424242424242");
+  await expiry.fill("1234");
+  await cvc.fill("123");
+  const name = field("#billingName,#payment-nameInput");
+  const postal = field("#billingPostalCode,#payment-postalCodeInput");
+  await name.fill("Sandbox Tester");
+  if (await field("#billingAddressLine1").isVisible())
+    await field("#billingAddressLine1").fill("123 Test Road");
+  if (await field("#billingLocality").isVisible())
+    await field("#billingLocality").fill("Bentonville");
   if (await field("#billingAdministrativeArea").isVisible())
     await field("#billingAdministrativeArea").selectOption("AR");
+  await postal.fill("72712");
+  await postal.blur();
   const saveCard = field("#payment-linkOptInInput,#enableStripePass");
   if ((await saveCard.count()) && (await saveCard.isChecked()))
     await saveCard.uncheck();
-  // Link collapses its optional fields and moves the submit control in a
-  // different frame. Let that transition finish before clicking Pay once.
-  await page.waitForTimeout(1800);
-  if (skipReturn) await page.route(app + "/**", (r) => r.abort());
-  await field(
-    '[data-testid="payment-form-submit-button"],button[type="submit"]',
-  ).click();
-
+  await field("#payment-linkMobilePhoneInput").waitFor({ state: "hidden" });
+  // Hosted Checkout renders fields asynchronously. Check the final values
+  // and ready state before the one submission. Never retry a payment click.
+  const submit = field(
+    '[data-testid="payment-form-submit-button"]:visible,button[type="submit"]:visible',
+  );
+  await submit.waitFor({ state: "visible" });
+  const digits = async (input) => (await input.inputValue()).replace(/\D/g, "");
   await eventually(
     async () =>
-      (await stripe.checkout.sessions.retrieve(session.id)).payment_status ===
-      "paid",
-    "Stripe test confirmation",
+      (await digits(number)) === "4242424242424242" &&
+      (await digits(expiry)) === "1234" &&
+      (await digits(cvc)) === "123" &&
+      (await name.inputValue()) === "Sandbox Tester" &&
+      (await digits(postal)) === "72712" &&
+      (await submit.isEnabled()) &&
+      (!(await saveCard.count()) || !(await saveCard.isChecked())),
+    "Valid sandbox card form",
+    15000,
   );
-  if (skipReturn) {
-    await page.context().close();
-    return;
-  }
-  step("Return to SCALE from " + type + " checkout");
-  await page.waitForURL((url) => url.origin === app, {
-    waitUntil: "commit",
+  let requested = false;
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (
+      request.method() === "POST" &&
+      url.hostname === "api.stripe.com" &&
+      url.pathname.endsWith("/confirm")
+    )
+      requested = true;
   });
+  await submit.click();
+  step("Wait for Stripe to confirm the sandbox order");
+  await page.waitForTimeout(4000);
+  if (!requested && new URL(page.url()).hostname === "checkout.stripe.com") {
+    console.log("Waiting for hosted form submission");
+  }
 }
 async function exercise(teacher, mode, route, item) {
   const key = mode + "-" + route,
