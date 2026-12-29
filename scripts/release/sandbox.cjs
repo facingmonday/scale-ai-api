@@ -119,7 +119,8 @@ async function preflight() {
 }
 async function pageFor() {
   const p = await browser.newPage({ viewport: { width: 1440, height: 960 } });
-  p.setDefaultTimeout(20000);
+  p.setDefaultTimeout(30000);
+  p.setDefaultNavigationTimeout(60000);
   await p.goto(app, { waitUntil: "domcontentloaded" });
   await p.waitForFunction(() => window.Clerk?.loaded);
   assert(new URL(p.url()).origin === app);
@@ -491,7 +492,12 @@ async function pay(page, button, type, item, skipReturn = false) {
   );
   item[key] = session.id;
   save();
-  await page.waitForURL("https://checkout.stripe.com/**");
+  // Hosted Checkout may keep optional subresources loading. Verify the
+  // actual origin and wait for the interactive card controls below.
+  step("Open hosted Stripe Checkout for " + type);
+  await page.waitForURL("https://checkout.stripe.com/**", {
+    waitUntil: "domcontentloaded",
+  });
   // Test-mode hosted Checkout, never a live payment or a saved customer card.
   let form;
   await eventually(
@@ -517,7 +523,7 @@ async function pay(page, button, type, item, skipReturn = false) {
       }
     },
     "Hosted card option",
-    24000,
+    60000,
   );
   const field = (selector) => form.locator(selector).first();
   await field("#cardNumber,#payment-numberInput").fill("4242424242424242");
@@ -551,7 +557,10 @@ async function pay(page, button, type, item, skipReturn = false) {
     await page.context().close();
     return;
   }
-  await page.waitForURL((url) => url.origin === app);
+  step("Return to SCALE from " + type + " checkout");
+  await page.waitForURL((url) => url.origin === app, {
+    waitUntil: "domcontentloaded",
+  });
 }
 async function exercise(teacher, mode, route, item) {
   const key = mode + "-" + route,
